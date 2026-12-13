@@ -10,8 +10,7 @@
 //      nicht rückgängig), und Zurück führt danach auf die Seite davor.
 //   4  Dialog auf Dialog (Bestätigen → gleich danach Begründung): Zurück schließt nur den oberen; normal zu Ende
 //      geführt, wechselt das nächste Zurück die Seite (der zweite Schritt wartete auf das Entfernen des ersten).
-//   5  Abwesenheits-Formular: Zurück sichert den Entwurf („Entwurf gesichert"), er wird beim nächsten Öffnen
-//      angeboten; „Abbrechen" verwirft ihn — danach wird nichts mehr angeboten.
+//   5  Formular-Dialog der neuen Seiten (formDialog): Zurück schließt wie „Abbrechen" — nichts wird gespeichert.
 //   6  Seitenwechsel bei offenem Dialog (Link, Programm): Dialog geht zu; ein späteres Zurück landet in EINEM
 //      Schritt auf der Seite davor (der liegengebliebene Dialog-Schritt wird übersprungen).
 //   7  Werkzeug-Verlauf (liegt in der Seite): Zurück schließt ihn.
@@ -49,7 +48,10 @@ function req(m, p, t, b) {
     let log = ''; for (let i = 0; i < 100; i++) { log = fs.readFileSync(LOG, 'utf8'); if (/admin\s+->\s+\S+/.test(log)) break; await sleep(150); }
     const pwAdmin = (log.match(/admin\s+->\s+(\S+)/) || [])[1];
     const admin = (await req('POST', '/api/auth/login', null, { username: 'admin', password: pwAdmin })).body.token;
-    await req('POST', '/api/tools', admin, { name: 'Bohrhammer' });
+    const heute = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' });
+    const fam = (await req('POST', '/api/familien', admin, { name: 'Familie Probe' })).body;
+    await req('POST', '/api/kinder', admin, { familie_id: (fam.familie || fam).id, vorname: 'Mia', nachname: 'Probe', geburtsdatum: '2024-05-05' });
+    await req('POST', '/api/termine', admin, { titel: 'Probe-Termin', datum: heute });
 
     browser = await puppeteer.launch({ executablePath: CHROME, headless: 'shell', args: ['--no-sandbox', '--disable-setuid-sandbox'] });
     const seite = await browser.newPage();
@@ -65,13 +67,13 @@ function req(m, p, t, b) {
     const hin = async (r) => { await seite.evaluate((r) => { location.hash = r; }, r);
       await seite.waitForFunction((r) => location.hash === '#' + r && document.querySelector('.main') && !document.querySelector('.main .spinner'), {}, r); await sleep(500); };
     const zurueck = async () => { await seite.evaluate(() => history.back()); await sleep(700); };
-    const offen = () => seite.evaluate(() => document.querySelectorAll('.dialog-modal, .absence-form-overlay').length);
+    const offen = () => seite.evaluate(() => document.querySelectorAll('.modal-overlay').length);
     const adr = () => seite.evaluate(() => location.hash);
 
     console.log('1. Zurück schließt den Dialog, die Seite bleibt');
     for (const [art, aufruf] of [['Bestätigen', "confirmModal('Wirklich?')"], ['Eingabe', "promptModal('Grund?')"],
       ['Auswahl', "choiceModal('Welche?', [{ value: 'a', label: 'A' }])"]]) {
-      await hin('/welcome'); await hin('/bulletin');
+      await hin('/start'); await hin('/bulletin');
       await seite.evaluate((a) => { window._erg = 'offen'; eval(a).then(v => { window._erg = v; }); }, aufruf);
       await seite.waitForSelector('.dialog-modal');
       await zurueck();
@@ -81,15 +83,15 @@ function req(m, p, t, b) {
     }
 
     console.log('2. Nach normalem Schließen wechselt Zurück wie gewohnt die Seite');
-    await hin('/welcome'); await hin('/bulletin');
+    await hin('/start'); await hin('/bulletin');
     await seite.evaluate(() => { confirmModal('Wirklich?'); });
     await seite.waitForSelector('.dialog-modal [data-act="cancel"]');
     await seite.click('.dialog-modal [data-act="cancel"]'); await sleep(600);
     await zurueck();
-    ok('Abbrechen, dann Zurück → zurück auf die Willkommensseite (ein Tastendruck)', (await adr()) === '#/welcome', await adr());
+    ok('Abbrechen, dann Zurück → zurück auf die Startseite (ein Tastendruck)', (await adr()) === '#/start', await adr());
 
     console.log('3. OK springt auf eine andere Seite — der Sprung bleibt');
-    await hin('/welcome'); await hin('/bulletin');
+    await hin('/start'); await hin('/bulletin');
     await seite.evaluate(() => { confirmModal('Weiter?', { danger: false }).then(ok => { if (ok) navigate('/konto'); }); });
     await seite.waitForSelector('.dialog-modal [data-act="ok"]');
     await seite.click('.dialog-modal [data-act="ok"]');
@@ -99,7 +101,7 @@ function req(m, p, t, b) {
     ok('Zurück von dort → „Aushänge" (die Seite davor)', (await adr()) === '#/bulletin', await adr());
 
     console.log('4. Dialog auf Dialog');
-    await hin('/welcome'); await hin('/bulletin');
+    await hin('/start'); await hin('/bulletin');
     await seite.evaluate(() => { window._zwei = 'offen';
       confirmModal('Wiederherstellen?', { danger: false }).then(ok => { if (ok) promptModal('Begründung?').then(v => { window._zwei = v; }); }); });
     await seite.waitForSelector('.dialog-modal [data-act="ok"]');
@@ -109,34 +111,29 @@ function req(m, p, t, b) {
     ok('Zurück schließt die Begründung, Seite bleibt', (await offen()) === 0 && (await adr()) === '#/bulletin' && (await seite.evaluate(() => window._zwei)) === null,
       JSON.stringify({ offen: await offen(), adr: await adr() }));
     await zurueck();
-    ok('nächstes Zurück → Willkommensseite', (await adr()) === '#/welcome', await adr());
+    ok('nächstes Zurück → Startseite', (await adr()) === '#/start', await adr());
     // …und die Kette normal zu Ende: Bestätigen → Begründung → OK. Das Zurück danach muss die Seite wechseln.
-    await hin('/welcome'); await hin('/bulletin');
+    await hin('/start'); await hin('/bulletin');
     await seite.evaluate(() => { confirmModal('Wiederherstellen?', { danger: false }).then(ok => { if (ok) promptModal('Begründung?'); }); });
     await seite.waitForSelector('.dialog-modal [data-act="ok"]');
     await seite.click('.dialog-modal [data-act="ok"]');
     await seite.waitForSelector('#pm-input'); await seite.type('#pm-input', 'x');
     await seite.click('.dialog-modal [data-act="ok"]'); await sleep(700);
     await zurueck();
-    ok('Kette normal beendet: das nächste Zurück wechselt auf die Willkommensseite (kein toter Tastendruck)', (await adr()) === '#/welcome', await adr());
+    ok('Kette normal beendet: das nächste Zurück wechselt auf die Startseite (kein toter Tastendruck)', (await adr()) === '#/start', await adr());
 
-    console.log('5. Abwesenheits-Formular: Zurück sichert, Abbrechen verwirft');
-    const formAuf = async () => { await seite.click('#absence-new-btn'); await seite.waitForSelector('#abs-comment'); await sleep(300); };
-    await hin('/welcome'); await hin('/absences');
-    await formAuf();
-    await seite.type('#abs-comment', 'Arzttermin');
+    console.log('5. Formular-Dialog: Zurück schließt wie „Abbrechen"');
+    await hin('/start'); await hin('/familien');
+    await seite.click('#familie-neu'); await seite.waitForSelector('.modal-overlay #fa-name'); await sleep(300);
+    await seite.type('#fa-name', 'Familie Halbfertig');
     await zurueck();
-    ok('Zurück: Formular zu, Seite bleibt, Meldung „Entwurf gesichert"', (await offen()) === 0 && (await adr()) === '#/absences'
-      && /Entwurf gesichert/.test(await seite.evaluate(() => (document.getElementById('toast') || document.body).innerText)), JSON.stringify({ offen: await offen(), adr: await adr() }));
-    await formAuf();
-    ok('wieder geöffnet: der Entwurf wird angeboten', !!(await seite.$('.draft-bar')));
-    await seite.click('#abs-cancel'); await sleep(400);
-    await formAuf();
-    ok('nach „Abbrechen" ist er weg: nichts mehr angeboten', !(await seite.$('.draft-bar')));
-    await seite.click('#abs-cancel'); await sleep(400);
+    ok('Zurück: Formular zu, Seite bleibt „Familien"', (await offen()) === 0 && (await adr()) === '#/familien', JSON.stringify({ offen: await offen(), adr: await adr() }));
+    ok('… und nichts wurde gespeichert', !((await req('GET', '/api/familien', admin)).body.familien || []).some(f => f.name === 'Familie Halbfertig'));
+    await zurueck();
+    ok('das nächste Zurück wechselt wie gewohnt die Seite (Startseite)', (await adr()) === '#/start', await adr());
 
     console.log('6. Seitenwechsel bei offenem Dialog');
-    await hin('/welcome'); await hin('/bulletin');
+    await hin('/start'); await hin('/bulletin');
     await seite.evaluate(() => { promptModal('Grund?'); });
     await seite.waitForSelector('#pm-input');
     await seite.evaluate(() => { location.hash = '/konto'; });
@@ -145,7 +142,7 @@ function req(m, p, t, b) {
     await zurueck(); await sleep(300);
     ok('ein Zurück → „Aushänge" (der liegengebliebene Dialog-Schritt wird übersprungen)', (await adr()) === '#/bulletin', await adr());
     await zurueck();
-    ok('noch ein Zurück → Willkommensseite (kein toter Tastendruck)', (await adr()) === '#/welcome', await adr());
+    ok('noch ein Zurück → Startseite (kein toter Tastendruck)', (await adr()) === '#/start', await adr());
     // Neu aufbauen OHNE Adresswechsel (z. B. geänderte Rolle → render()): Dann meldet der Browser nichts, und
     // es ist der Router, der den Dialog schließt. (Beim Adresswechsel meldet Chrome ihn als verlassenen
     // Verlaufsschritt — dort schließt ihn schon der Zurück-Wächter.)
@@ -155,25 +152,24 @@ function req(m, p, t, b) {
     await seite.evaluate(() => render()); await sleep(600);
     ok('Seite neu aufgebaut ohne Adresswechsel: der Router schließt den Dialog', (await offen()) === 0 && (await adr()) === '#/bulletin');
 
-    console.log('7. Werkzeug-Verlauf');
-    await hin('/welcome'); await hin('/tools');
-    await seite.click('.tool-history'); await sleep(600);
-    const sichtbar = () => seite.evaluate(() => getComputedStyle(document.getElementById('tool-history-modal')).display !== 'none');
-    ok('Verlauf offen', await sichtbar());
+    console.log('7. Termin im Kalender');
+    await hin('/start'); await hin('/kalender');
+    await seite.click('.kal-liste [data-termin]'); await seite.waitForSelector('.modal-overlay'); await sleep(500);
+    ok('Termin offen', (await offen()) === 1 && /Probe-Termin/.test(await seite.evaluate(() => document.querySelector('.modal-overlay').innerText)));
     await zurueck();
-    ok('Zurück schließt ihn, Seite bleibt „Werkzeuge"', !(await sichtbar()) && (await adr()) === '#/tools', await adr());
+    ok('Zurück schließt ihn, Seite bleibt „Kalender"', (await offen()) === 0 && (await adr()) === '#/kalender', await adr());
+    ok('… und der Hintergrund ist wieder für Screenreader frei (kein aria-hidden)', await seite.evaluate(() => !document.getElementById('app').hasAttribute('aria-hidden')));
 
-    console.log('8. Produkt-Dialog räumt auf');
-    await hin('/produkte');
-    await seite.evaluate(() => { const b = document.getElementById('pv-neu'); if (b) b.click(); });
-    const produktDialog = await seite.waitForSelector('#pnp-name', { timeout: 5000 }).then(() => true, () => false);
-    if (produktDialog) {
-      await seite.click('.dialog-modal [data-act="cancel"]'); await sleep(400);
-      ok('nach Abbrechen: Hintergrund wieder für Screenreader frei (kein aria-hidden)', await seite.evaluate(() => !document.getElementById('app').hasAttribute('aria-hidden')));
-      await seite.evaluate(() => { document.getElementById('pv-neu').click(); }); await seite.waitForSelector('#pnp-name');
-      await zurueck();
-      ok('Zurück schließt ihn ebenso, Seite bleibt', (await offen()) === 0 && (await adr()) === '#/produkte' && await seite.evaluate(() => !document.getElementById('app').hasAttribute('aria-hidden')));
-    } else ok('Produkt-Dialog ließ sich öffnen', false, 'kein #pv-neu / #pnp-name');
+    console.log('8. Dialog auf Dialog in echt: „⋯" in der Tagesübersicht → Tagesnotiz');
+    await hin('/start'); await hin('/heute');
+    await seite.click('.heute-zeile [data-akt="mehr"]'); await seite.waitForSelector('.modal-overlay [data-val="notiz"]'); await sleep(400);
+    await seite.click('.modal-overlay [data-val="notiz"]');
+    await seite.waitForSelector('.modal-overlay #tn-text'); await sleep(600);
+    await seite.type('#tn-text', 'halb geschrieben');
+    await zurueck();
+    ok('Zurück schließt das Formular, Seite bleibt „Heute"', (await offen()) === 0 && (await adr()) === '#/heute', JSON.stringify({ offen: await offen(), adr: await adr() }));
+    await zurueck();
+    ok('das nächste Zurück wechselt die Seite (kein toter Tastendruck nach zwei Dialogen)', (await adr()) === '#/start', await adr());
 
     console.log('9. Abgelaufene Entwürfe beim Start weg');
     await seite.evaluate(() => {

@@ -7,8 +7,8 @@
 //   B  Für jede Seite: geöffnet, dann „Mein Konto" geöffnet, dann ruft ein verspäteter Knopf die alte Seite
 //      auf → „Mein Konto" bleibt stehen, Menü bleibt auf „Mein Konto". UND: bleibt man auf der Seite,
 //      zeichnet derselbe Aufruf wie gewohnt neu (sonst wäre der Schutz ein Ausschalter).
-//   C  Echte Klicks mit verzögerter Antwort: Ordner umbenennen (die Messung aus der Bugliste), Werkzeug
-//      hinzufügen, Eintrag aus dem Papierkorb holen — gespeichert wird trotzdem.
+//   C  Echte Klicks mit verzögerter Antwort: Ordner umbenennen (dort wurde es zuerst gemessen), um etwas
+//      bitten (Vorrat), einen Termin aus dem Papierkorb holen — gespeichert wird trotzdem.
 //   D  Live-Meldungen zeichnen die offene Seite weiter neu (neuer Aushang erscheint).
 //
 //   node tests/neuzeichnen-ui.js
@@ -43,13 +43,15 @@ function req(m, p, t, b) {
     let log = ''; for (let i = 0; i < 100; i++) { log = fs.readFileSync(LOG, 'utf8'); if (/admin\s+->\s+\S+/.test(log)) break; await sleep(150); }
     const pwAdmin = (log.match(/admin\s+->\s+(\S+)/) || [])[1];
     const admin = (await req('POST', '/api/auth/login', null, { username: 'admin', password: pwAdmin })).body.token;
-    const maxId = (await req('GET', '/api/users/list', admin)).body.users.find(u => u.name === 'Max Mustermann').id;
-    const ordner = (await req('POST', '/api/documents/folders', admin, { name: 'Baupläne' })).body;
+    const nr = (antwort, name) => { const b = antwort.body || {}; return (b[name] || b).id; };
+    const ordner = (await req('POST', '/api/documents/folders', admin, { name: 'Elternbriefe' })).body;
     const ordnerId = ordner.id || (ordner.folder && ordner.folder.id);
-    const eintrag = (await req('POST', '/api/entries', admin, { date: '2026-09-09', time_from: '07:00', time_to: '15:30', break_minutes: 30, user_id: maxId })).body.entry;
-    await req('DELETE', `/api/entries/${eintrag.id}`, admin, { reason: 'Test R23' });
+    const familie = nr(await req('POST', '/api/familien', admin, { name: 'Familie Probe' }), 'familie');
+    const kind = nr(await req('POST', '/api/kinder', admin, { familie_id: familie, vorname: 'Mia', nachname: 'Probe', geburtsdatum: '2024-05-05' }), 'kind');
+    const termin = nr(await req('POST', '/api/termine', admin, { titel: 'Abgesagter Ausflug', datum: '2027-09-09' }), 'termin');
+    await req('DELETE', `/api/termine/${termin}`, admin);   // liegt jetzt im Papierkorb
     const notiz = (await req('POST', '/api/notes', admin, { title: 'R23-Notiz' })).body.note;
-    if (!ordnerId || !eintrag || !notiz) throw new Error('Testdaten fehlen');
+    if (!ordnerId || !familie || !kind || !termin || !notiz) throw new Error('Testdaten fehlen');
 
     browser = await puppeteer.launch({ executablePath: CHROME, headless: 'shell', args: ['--no-sandbox', '--disable-setuid-sandbox'] });
     const seite = await browser.newPage();
@@ -93,15 +95,13 @@ function req(m, p, t, b) {
 
     console.log('B. Jede Seite: verspäteter Aufruf nach dem Wechsel');
     const FAELLE = [
-      ['/welcome', ['renderWelcome']], ['/dashboard', ['renderDashboard', 'renderDashboardContent']],
-      ['/entry/new', ['renderEntryForm']], ['/users', ['renderUsers']], ['/projects', ['renderProjects', 'renderProjectForm']],
-      ['/settings', ['renderSettings']], ['/audit', ['renderAudit']], ['/deleted-entries', ['renderDeletedEntries']],
-      ['/deleted-absences', ['renderDeletedAbsences']], ['/deleted-projects', ['renderDeletedProjects']],
-      ['/deleted-users', ['renderDeletedUsers']], ['/documents', ['renderDocuments']], ['/pdf', ['renderPdfExport']],
-      ['/statistics', ['renderStatistics', 'renderStatisticsContent']], ['/planning', ['renderPlanning', 'renderPlanningContent']],
-      ['/planning/new', ['renderPlanningForm']], ['/produkte', ['renderProdukte']], ['/tools', ['renderTools']],
-      ['/orders', ['renderOrders']], ['/notes', ['renderNotizen']], ['/notes/' + notiz.id, [['renderNotizEditor', notiz.id]]],
-      ['/absences', ['renderAbsences']], ['/absences/urlaub', [['renderAbsenceType', 'urlaub']]],
+      ['/start', ['renderStart']], ['/heute', ['renderHeute']], ['/kalender', ['renderKalender']],
+      ['/abwesenheit', ['renderAbwesenheit']], ['/vorrat', ['renderVorrat']], ['/tagesnotizen', ['renderTagesnotizen']],
+      ['/kinder', ['renderKinder']], ['/kinder/' + kind, [['renderKind', kind]]], ['/familien', ['renderFamilien']],
+      ['/nachrichten', ['renderNachrichten']], ['/nachrichten/' + familie, [['renderFaden', familie]]],
+      ['/nachweis', ['renderNachweis']], ['/team', ['renderTeam']], ['/kontakte', ['renderKontakte']],
+      ['/settings', ['renderSettings']], ['/audit', ['renderAudit']], ['/papierkorb', ['renderPapierkorb']],
+      ['/documents', ['renderDocuments']], ['/notes', ['renderNotizen']], ['/notes/' + notiz.id, [['renderNotizEditor', notiz.id]]],
       ['/bulletin', ['renderBulletin']], ['/bulletin/new', ['renderBulletinForm']],
     ];
     const falsch = [], ohneWirkung = [];
@@ -137,7 +137,7 @@ function req(m, p, t, b) {
     await seite.click(`.doc-folder-rename[data-id="${ordnerId}"]`);
     await seite.waitForSelector('#pm-input');
     await seite.evaluate(() => { document.getElementById('pm-input').value = ''; });
-    await seite.type('#pm-input', 'Pläne 2027');
+    await seite.type('#pm-input', 'Briefe 2027');
     await seite.click('.dialog-modal [data-act="ok"]');
     await seite.evaluate(() => { location.hash = '/konto'; });
     await seite.waitForFunction(() => !!document.getElementById('konto-avatar'));
@@ -145,42 +145,41 @@ function req(m, p, t, b) {
     let z = await zustand(); verzoegern = null;
     ok('Ordner umbenennen: „Mein Konto" bleibt stehen, Menü dort', z.hash === '#/konto' && z.konto && z.menue === '#/konto', JSON.stringify(z));
     const ordnerJetzt = JSON.stringify((await req('GET', '/api/documents', admin)).body);
-    ok('… und umbenannt ist er trotzdem', ordnerJetzt.includes('Pläne 2027'), ordnerJetzt.slice(0, 160));
+    ok('… und umbenannt ist er trotzdem', ordnerJetzt.includes('Briefe 2027'), ordnerJetzt.slice(0, 160));
     // ohne Wechsel: die Liste zeigt den neuen Namen sofort
     await hin('/documents', () => !!document.querySelector('.doc-folder-rename'));
     await seite.click(`.doc-folder-rename[data-id="${ordnerId}"]`);
     await seite.waitForSelector('#pm-input');
     await seite.evaluate(() => { document.getElementById('pm-input').value = ''; });
-    await seite.type('#pm-input', 'Pläne 2028');
+    await seite.type('#pm-input', 'Briefe 2028');
     await seite.click('.dialog-modal [data-act="ok"]');
-    ok('ohne Wechsel: die Liste zeigt den neuen Namen sofort', await seite.waitForFunction(() => /Pläne 2028/.test(document.querySelector('.main').innerText), { timeout: 8000 }).then(() => true, () => false));
+    ok('ohne Wechsel: die Liste zeigt den neuen Namen sofort', await seite.waitForFunction(() => /Briefe 2028/.test(document.querySelector('.main').innerText), { timeout: 8000 }).then(() => true, () => false));
 
-    // Werkzeug hinzufügen
-    await hin('/tools', () => !!document.getElementById('tool-add'));
-    verzoegern = /\/api\/tools$/;
-    await seite.type('#tool-name', 'Bohrhammer R23');
-    await seite.click('#tool-add');
+    // Um etwas bitten (Vorrat): Der Dialog speichert, die Antwort kommt spät
+    await hin('/vorrat', () => !!document.getElementById('vorrat-neu'));
+    verzoegern = /\/api\/vorrat$/;
+    await seite.click('#vorrat-neu');
+    await seite.waitForSelector('.modal-overlay #vr-text');
+    await seite.type('#vr-text', 'Sonnencreme R23');
+    await seite.click('.modal-overlay .vr-kind');
+    await seite.click('.modal-overlay [data-act="ok"]');
     await seite.evaluate(() => { location.hash = '/konto'; });
     await seite.waitForFunction(() => !!document.getElementById('konto-avatar'));
     await sleep(VERZ + 1200);
     z = await zustand(); verzoegern = null;
-    ok('Werkzeug hinzufügen: „Mein Konto" bleibt stehen', z.hash === '#/konto' && z.konto && z.menue === '#/konto', JSON.stringify(z));
-    ok('… und angelegt ist es trotzdem', JSON.stringify((await req('GET', '/api/tools', admin)).body).includes('Bohrhammer R23'));
+    ok('um etwas bitten: „Mein Konto" bleibt stehen', z.hash === '#/konto' && z.konto && z.menue === '#/konto', JSON.stringify(z));
+    ok('… und angelegt ist die Bitte trotzdem', JSON.stringify((await req('GET', '/api/vorrat', admin)).body).includes('Sonnencreme R23'));
 
-    // Eintrag aus dem Papierkorb holen
-    await hin('/deleted-entries', () => !!document.querySelector('.restore-entry'));
-    verzoegern = /\/restore$/;
-    await seite.click(`.restore-entry[data-id="${eintrag.id}"]`);
-    await seite.waitForSelector('.dialog-modal [data-act="ok"]'); await seite.click('.dialog-modal [data-act="ok"]');
-    await seite.waitForSelector('#pm-input'); await seite.type('#pm-input', 'R23');
-    await seite.click('.dialog-modal [data-act="ok"]');
+    // Termin aus dem Papierkorb holen
+    await hin('/papierkorb', () => !!document.querySelector('.pk-zeile[data-art="termin"] [data-akt="zurueck"]'));
+    verzoegern = /\/wiederherstellen$/;
+    await seite.click(`.pk-zeile[data-art="termin"][data-id="${termin}"] [data-akt="zurueck"]`);
     await seite.evaluate(() => { location.hash = '/konto'; });
     await seite.waitForFunction(() => !!document.getElementById('konto-avatar'));
     await sleep(VERZ + 1200);
     z = await zustand(); verzoegern = null;
     ok('Papierkorb wiederherstellen: „Mein Konto" bleibt stehen', z.hash === '#/konto' && z.konto && z.menue === '#/konto', JSON.stringify(z));
-    const wieder = (await req('GET', `/api/entries?user_id=${maxId}&from=2026-09-01&to=2026-09-30`, admin)).body;
-    ok('… und wiederhergestellt ist er trotzdem', JSON.stringify(wieder).includes(`"id":${eintrag.id}`), JSON.stringify(wieder).slice(0, 160));
+    ok('… und wiederhergestellt ist der Termin trotzdem', (await req('GET', `/api/termine/${termin}`, admin)).status === 200);
 
     console.log('D. Live-Meldungen');
     await hin('/bulletin', () => !!document.querySelector('.main') && !document.querySelector('.main .spinner'));

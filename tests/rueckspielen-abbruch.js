@@ -109,7 +109,6 @@ const kopien = () => (fs.existsSync(AUS) ? fs.readdirSync(AUS) : []).sort();
     const anmelden = async () => (await req('POST', '/api/auth/login', null, { username: 'admin', password: pw('admin') })).body;
     let a = await anmelden();
     let admin = a.token; const adminId = a.user.id;
-    const maxId = (await req('GET', '/api/users/list', admin)).body.users.find(u => u.name === 'Max Mustermann').id;
 
     // ── Stand A ──
     const sharp = require('sharp');
@@ -119,7 +118,8 @@ const kopien = () => (fs.existsSync(AUS) ? fs.readdirSync(AUS) : []).sort();
     const dok = await hochladen('/api/documents/upload', admin, 'file', 'rueckspielen.txt', 'text/plain', Buffer.from('Stand A'));
     const dokDatei = fs.readdirSync(ORDNER.documents).find(f => !dokVorher.has(f));
     ok('Dokument A hochgeladen', dok.status < 300 && !!dokDatei, dok.status + ' ' + dokDatei);
-    const x = (await req('POST', '/api/entries', admin, { date: '2026-09-01', time_from: '07:00', time_to: '15:30', break_minutes: 30, user_id: maxId, description: 'Stand A' })).body.entry;
+    // Der Datensatz, an dem sich Stand A und Stand B unterscheiden: je ein Termin
+    const x = (await req('POST', '/api/termine', admin, { titel: 'Stand A', datum: '2027-09-01' })).body.termin;
     const sicherungA = await anfrage('GET', '/api/backup/download', admin);
     ok('Sicherung A heruntergeladen (unverschlüsselt, Zip)', sicherungA.status === 200 && sicherungA.roh[0] === 0x50);
     const zipA = sicherungA.roh;
@@ -128,7 +128,7 @@ const kopien = () => (fs.existsSync(AUS) ? fs.readdirSync(AUS) : []).sort();
     const avatarA = bildA_datei.getData();
 
     // ── Stand B ──
-    const y = (await req('POST', '/api/entries', admin, { date: '2026-09-02', time_from: '07:00', time_to: '15:30', break_minutes: 30, user_id: maxId, description: 'Stand B' })).body.entry;
+    const y = (await req('POST', '/api/termine', admin, { titel: 'Stand B', datum: '2027-09-02' })).body.termin;
     const bildB = await sharp({ create: { width: 200, height: 200, channels: 3, background: { r: 200, g: 30, b: 30 } } }).png().toBuffer();
     await hochladen('/api/avatare', admin, 'bild', 'b.png', 'image/png', bildB);
     fs.writeFileSync(path.join(ORDNER.documents, dokDatei), 'Stand B');   // Inhalt auf der Platte geändert
@@ -153,13 +153,13 @@ const kopien = () => (fs.existsSync(AUS) ? fs.readdirSync(AUS) : []).sort();
     const nachher1 = schnappschuss();
     ok('alle Dateien byte-gleich wie vorher', unterschiede(vorher1, nachher1).length === 0, unterschiede(vorher1, nachher1).slice(0, 4).join(' | '));
     ok('keine Arbeitsordner übrig', reste(nachher1).length === 0, reste(nachher1).join(', '));
-    ok('Datenbank-DATEI: Eintrag aus Stand B noch da', await inDerDatei(`SELECT COUNT(*) FROM entries WHERE id = ${y.id}`) === 1);
-    ok('laufende App: Eintrag aus Stand B noch da', (await req('GET', '/api/entries/' + y.id, admin)).status === 200);
+    ok('Datenbank-DATEI: Termin aus Stand B noch da', await inDerDatei(`SELECT COUNT(*) FROM termine WHERE id = ${y.id}`) === 1);
+    ok('laufende App: Termin aus Stand B noch da', (await req('GET', '/api/termine/' + y.id, admin)).status === 200);
     // Der Fall, in dem früher der Zufall entschied: Neustart, bevor das Autosave lief.
     srv.kill('SIGKILL'); await sleep(300);
     srv = starten(); await bereit();
     a = await anmelden(); admin = a.token;
-    ok('nach hartem Neustart: weiterhin Stand B', (await req('GET', '/api/entries/' + y.id, admin)).status === 200);
+    ok('nach hartem Neustart: weiterhin Stand B', (await req('GET', '/api/termine/' + y.id, admin)).status === 200);
     const k1 = kopien();
     ok('Sicherheitskopie liegt bei den Sicherungen, Name nach der Regel der nächtlichen',
       k1.length === 1 && /^betreuung_backup_\d{8}-\d{6}_vor-rueckspielen\.zip$/.test(k1[0]), k1.join(', '));
@@ -169,7 +169,7 @@ const kopien = () => (fs.existsSync(AUS) ? fs.readdirSync(AUS) : []).sort();
     if (!SQL) SQL = await require('sql.js')();
     const kopieDb = new SQL.Database(dbInKopie);
     ok('Sicherheitskopie enthält den Stand von VOR dem Zurückspielen (Eintrag B)',
-      kopieDb.exec(`SELECT COUNT(*) FROM entries WHERE id = ${y.id}`)[0].values[0][0] === 1);
+      kopieDb.exec(`SELECT COUNT(*) FROM termine WHERE id = ${y.id}`)[0].values[0][0] === 1);
     kopieDb.close();
     ok('Sicherheitskopie vollständig: Dokumente und Profilbilder (früher fehlten beide)',
       namen1.includes('documents/' + dokDatei) && namen1.includes(`avatare/${adminId}-gross.webp`)
@@ -189,8 +189,8 @@ const kopien = () => (fs.existsSync(AUS) ? fs.readdirSync(AUS) : []).sort();
     ok('Meldung ohne Rohtext und Serverpfad', !/EACCES|\/home\//.test((r2.body || {}).error || ''), (r2.body || {}).error);
     ok('alle Dateien byte-gleich, keine Arbeitsordner', unterschiede(vorher2, nachher2).length === 0 && reste(nachher2).length === 0,
       unterschiede(vorher2, nachher2).concat(reste(nachher2)).slice(0, 4).join(' | '));
-    ok('Datenbank: Eintrag aus Stand B noch da (Datei und App)',
-      await inDerDatei(`SELECT COUNT(*) FROM entries WHERE id = ${y.id}`) === 1 && (await req('GET', '/api/entries/' + y.id, admin)).status === 200);
+    ok('Datenbank: Termin aus Stand B noch da (Datei und App)',
+      await inDerDatei(`SELECT COUNT(*) FROM termine WHERE id = ${y.id}`) === 1 && (await req('GET', '/api/termine/' + y.id, admin)).status === 200);
 
     // ─────────────────────────────────────────────────────────────────────────────────────────
     console.log('\n3 — Sicherheitskopie nicht schreibbar: gar nicht erst zurückgespielt');
@@ -204,16 +204,16 @@ const kopien = () => (fs.existsSync(AUS) ? fs.readdirSync(AUS) : []).sort();
       r3.status === 500 && /Sicherheitskopie/.test((r3.body || {}).error || '') && /nichts verändert/.test((r3.body || {}).error || ''), JSON.stringify(r3.body));
     ok('Dateien und Datenbank unverändert, keine halbe Kopie',
       unterschiede(vorher3, schnappschuss()).length === 0 && JSON.stringify(kopien()) === JSON.stringify(k3vorher)
-      && await inDerDatei(`SELECT COUNT(*) FROM entries WHERE id = ${y.id}`) === 1, kopien().join(', '));
+      && await inDerDatei(`SELECT COUNT(*) FROM termine WHERE id = ${y.id}`) === 1, kopien().join(', '));
 
     // ─────────────────────────────────────────────────────────────────────────────────────────
     console.log('\n4 — ohne Fehler: Stand der Sicherung');
     const r4 = await zurueckspielen(admin, zipA);
     ok('Antwort: erfolgreich, nennt die Sicherheitskopie', r4.status === 200 && /_vor-rueckspielen\.zip$/.test((r4.body || {}).safetyBackup || ''), JSON.stringify(r4.body));
-    ok('Eintrag aus Stand B weg, aus Stand A da (App)',
-      (await req('GET', '/api/entries/' + y.id, admin)).status === 404 && (await req('GET', '/api/entries/' + x.id, admin)).status === 200);
-    ok('… und in der Datenbank-DATEI', await inDerDatei(`SELECT COUNT(*) FROM entries WHERE id = ${y.id}`) === 0
-      && await inDerDatei(`SELECT COUNT(*) FROM entries WHERE id = ${x.id}`) === 1);
+    ok('Termin aus Stand B weg, aus Stand A da (App)',
+      (await req('GET', '/api/termine/' + y.id, admin)).status === 404 && (await req('GET', '/api/termine/' + x.id, admin)).status === 200);
+    ok('… und in der Datenbank-DATEI', await inDerDatei(`SELECT COUNT(*) FROM termine WHERE id = ${y.id}`) === 0
+      && await inDerDatei(`SELECT COUNT(*) FROM termine WHERE id = ${x.id}`) === 1);
     ok('Profilbild und Dokument wieder aus Stand A',
       sha(fs.readFileSync(avatarPfad)) === sha(avatarA) && fs.readFileSync(path.join(ORDNER.documents, dokDatei), 'utf8') === 'Stand A');
     ok('keine Arbeitsordner übrig', reste(schnappschuss()).length === 0);

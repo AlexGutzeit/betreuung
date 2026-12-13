@@ -40,14 +40,15 @@ const aktivesElement = p => p.evaluate(() => {
     for (let i = 0; i < 50; i++) { try { const h = await req('GET', '/health'); if (h.status === 200) break; } catch (_) {} await sleep(150); }
     const apw = (fs.readFileSync('/tmp/barrierefrei-srv.log', 'utf8').match(/admin\s+->\s+(\S+)/) || [])[1];
     const admin = (await req('POST', '/api/auth/login', null, { username: 'admin', password: apw })).body.token;
-    await req('POST', '/api/tools', admin, { name: 'Schlagbohrmaschine' });
+    const fam = (await req('POST', '/api/familien', admin, { name: 'Familie Probe' })).body;
+    await req('POST', '/api/kinder', admin, { familie_id: (fam.familie || fam).id, vorname: 'Mia', nachname: 'Probe', geburtsdatum: '2024-05-05' });
 
     browser = await puppeteer.launch({ executablePath: CHROME, headless: 'shell', args: ['--no-sandbox', '--disable-setuid-sandbox'] });
     const p = await browser.newPage();
     await p.setViewport({ width: 1200, height: 900 });
     await p.goto(BASE, { waitUntil: 'networkidle2' });
     await p.waitForSelector('#login-user'); await p.type('#login-user', 'admin'); await p.type('#login-pass', apw);
-    await p.click('#login-form button[type="submit"]'); await p.waitForSelector('a[href="#/planning"]'); await sleep(800);
+    await p.click('#login-form button[type="submit"]'); await p.waitForSelector('a[href="#/kalender"]'); await sleep(800);
 
     // ── Grundgeruest ──────────────────────────────────────────────────────
     console.log('Seitengerüst:');
@@ -75,11 +76,11 @@ const aktivesElement = p => p.evaluate(() => {
       !!meldung && meldung.rolle === 'status' && meldung.live === 'polite', JSON.stringify(meldung));
 
     // ── Bestätigungsdialog ────────────────────────────────────────────────
-    console.log('Bestätigungsdialog (Werkzeug löschen):');
-    await p.evaluate(() => { location.hash = '#/tools'; }); await sleep(2000);
-    await p.evaluate(() => document.querySelector('.tool-delete').focus());
+    console.log('Bestätigungsdialog (Familie in den Papierkorb):');
+    await p.evaluate(() => { location.hash = '#/familien'; }); await sleep(2000);
+    await p.evaluate(() => document.querySelector('[data-akt="familie-weg"]').focus());
     const vorher = await aktivesElement(p);
-    await p.evaluate(() => document.querySelector('.tool-delete').click()); await sleep(600);
+    await p.evaluate(() => document.querySelector('[data-akt="familie-weg"]').click()); await sleep(600);
 
     const dlg = await p.evaluate(() => {
       const d = document.querySelector('[role="dialog"]');
@@ -123,45 +124,48 @@ const aktivesElement = p => p.evaluate(() => {
     await p.keyboard.press('Escape'); await sleep(400);
     ok('Escape schließt auch den Eingabedialog', !(await p.evaluate(() => !!document.querySelector('[role="dialog"]'))));
 
-    // ── Abwesenheits-Dialog (eigenes Overlay, kein modal-overlay) ─────────
-    console.log('Abwesenheits-Dialog:');
-    await p.evaluate(() => { location.hash = '#/absences'; }); await sleep(2200);
-    await p.evaluate(() => document.getElementById('fab-new').click()); await sleep(900);
-    ok('Dialog ist gekennzeichnet', await p.evaluate(() => {
-      const d = document.querySelector('#absence-form-overlay [role="dialog"], #absence-form-overlay.absence-form-card');
-      return !!document.querySelector('[role="dialog"]');
-    }));
-    let rausAbs = null;
+    // ── Formular-Dialog (der eine Dialog aller neuen Seiten: bausteine.js, formDialog) ─────────
+    console.log('Formular-Dialog (Neue Familie):');
+    await p.evaluate(() => { location.hash = '#/familien'; }); await sleep(1800);
+    await p.evaluate(() => document.getElementById('familie-neu').focus());
+    const vorherForm = await aktivesElement(p);
+    await p.evaluate(() => document.getElementById('familie-neu').click()); await sleep(700);
+    const fdlg = await p.evaluate(() => {
+      const d = document.querySelector('[role="dialog"]');
+      if (!d) return null;
+      const titel = d.getAttribute('aria-labelledby') ? document.getElementById(d.getAttribute('aria-labelledby')) : null;
+      return { modal: d.getAttribute('aria-modal'), titel: titel ? titel.textContent : null };
+    });
+    ok('Dialog ist gekennzeichnet und trägt seinen Titel', !!fdlg && fdlg.modal === 'true' && /Neue Familie/.test(fdlg.titel || ''), JSON.stringify(fdlg));
+    ok('Fokus liegt im ersten Feld', (await aktivesElement(p)) === 'fa-name', String(await aktivesElement(p)));
+    ok('jedes Feld hat eine Beschriftung (label for)', await p.evaluate(() => [...document.querySelectorAll('.modal-overlay input, .modal-overlay textarea, .modal-overlay select')]
+      .every(f => !!document.querySelector(`label[for="${f.id}"]`) || !!f.getAttribute('aria-label') || !!f.closest('label'))));
+    let rausForm = null;
     for (let i = 0; i < 14; i++) {
       await p.keyboard.press('Tab');
-      if (!(await imDialog(p))) { rausAbs = await aktivesElement(p); break; }
+      if (!(await imDialog(p))) { rausForm = await aktivesElement(p); break; }
     }
-    ok('Tab bleibt im Abwesenheits-Dialog', rausAbs === null, 'gelandet bei: ' + rausAbs);
+    ok('Tab bleibt im Formular-Dialog', rausForm === null, 'gelandet bei: ' + rausForm);
+    await p.evaluate(() => document.querySelector('.modal-overlay [data-act="ok"]').click()); await sleep(400);
+    const fehlerzeile = await p.evaluate(() => { const f = document.querySelector('.modal-overlay [role="alert"]'); return f ? f.textContent.trim() : null; });
+    ok('die Fehlerzeile wird angesagt (role=alert) und nennt den Grund', /Namen/.test(fehlerzeile || ''), String(fehlerzeile));
     await p.keyboard.press('Escape'); await sleep(500);
-    ok('Escape schließt ihn', !(await p.evaluate(() => !!document.getElementById('absence-form-overlay'))));
+    ok('Escape schließt ihn', !(await p.evaluate(() => !!document.querySelector('.modal-overlay'))));
+    ok('Fokus kehrt zum auslösenden Knopf zurück', (await aktivesElement(p)) === vorherForm, `${vorherForm} → ${await aktivesElement(p)}`);
 
     // ── Symbol-Knöpfe ─────────────────────────────────────────────────────
-    console.log('Symbol-Knöpfe:');
-    await p.evaluate(() => { location.hash = '#/'; }); await sleep(2200);
-    const namenlos = await p.evaluate(() => {
-      return [...document.querySelectorAll('button')].filter(b => {
+    console.log('Symbol-Knöpfe und Bilder:');
+    for (const seite of ['/start', '/heute', '/kalender', '/abwesenheit', '/vorrat', '/tagesnotizen', '/kinder', '/familien', '/nachrichten', '/bulletin',
+      '/documents', '/notes', '/kontakte', '/team', '/nachweis', '/papierkorb', '/konto']) {
+      await p.evaluate((h) => { location.hash = '#' + h; }, seite); await sleep(1500);
+      const namenlos = await p.evaluate(() => [...document.querySelectorAll('button, a[href]')].filter(b => {
         if (!b.checkVisibility()) return false;
-        const text = (b.textContent || '').replace(/[\s‹›×✕✖✎⋮+]/g, '').trim();
+        const text = (b.textContent || '').replace(/[\s‹›×✕✖✎⋮⋯+↻←→]/g, '').trim();
         const name = (b.getAttribute('aria-label') || b.getAttribute('title') || '').trim();
         return !text && !name;   // weder lesbarer Text noch Beschriftung
-      }).map(b => b.id || b.className || b.outerHTML.slice(0, 60));
-    });
-    ok('kein sichtbarer Symbol-Knopf ohne Namen (Zeitnachweis)', namenlos.length === 0, JSON.stringify(namenlos));
-    await p.evaluate(() => { location.hash = '#/tools'; }); await sleep(2000);
-    const namenlos2 = await p.evaluate(() => {
-      return [...document.querySelectorAll('button')].filter(b => {
-        if (!b.checkVisibility()) return false;
-        const text = (b.textContent || '').replace(/[\s‹›×✕✖✎⋮+]/g, '').trim();
-        const name = (b.getAttribute('aria-label') || b.getAttribute('title') || '').trim();
-        return !text && !name;
-      }).map(b => b.id || b.className || b.outerHTML.slice(0, 60));
-    });
-    ok('… und keiner in der Werkzeugliste', namenlos2.length === 0, JSON.stringify(namenlos2));
+      }).map(b => b.id || b.className || b.outerHTML.slice(0, 60)));
+      ok(`#${seite}: kein sichtbarer Knopf oder Verweis ohne Namen`, namenlos.length === 0, JSON.stringify(namenlos));
+    }
 
   } finally { if (browser) await browser.close(); srv.kill('SIGTERM'); }
   console.log(`\nBarrierefreiheit (B8b): ${pass} bestanden, ${fail} fehlgeschlagen` + (fails.length ? `\nFehlgeschlagen: ${fails.join(', ')}` : ''));

@@ -1,15 +1,14 @@
 // Seiten laden: Fehleranzeige und Veraltet-Waechter auf JEDER Seite (R4 + R5, 25.09.2026).
 //
 // Vorher dachten nur vier von ueber zwanzig Seiten an beides:
-//   R4  Scheitert das Laden (Baustelle ohne Empfang), drehte der Kreisel ewig — oder, schlimmer,
+//   R4  Scheitert das Laden (unterwegs ohne Empfang), drehte der Kreisel ewig — oder, schlimmer,
 //       die Seite zeigte eine LEERE Liste, als gaebe es nichts. Kein „Erneut versuchen".
 //   R5  Eine langsame Antwort ueberschrieb die inzwischen geoeffnete Seite: Adresse und Menue
-//       sagten „Mein Konto", zu sehen war das Auftrags-Board.
+//       sagten „Mein Konto", zu sehen war eine ganz andere Seite.
 // Jetzt laufen alle Seiten ueber seiteLaden() (app-1-core.js). Dieser Test geht JEDE Seite durch:
 //   A  Netz weg beim Laden → Fehleranzeige mit Knopf; Knopf laedt nach, sobald das Netz zurueck ist.
 //   B  Langsame Antwort, man wechselt vorher die Seite → die neue Seite bleibt stehen.
 //   C  Sitzung endet mitten im Laden → Anmeldeseite, keine halb gezeichnete Seite, kein Absturz.
-//   D  Bestellungen: ohne Netz bewusst MIT Seite (Katalog-Spiegel), bei Serverfehler Fehleranzeige.
 //
 //   node tests/seite-laden-ui.js
 const { spawn } = require('child_process');
@@ -47,29 +46,22 @@ function req(m, p, t, b) {
     const admin = (await req('POST', '/api/auth/login', null, { username: 'admin', password: pw('admin') })).body.token;
 
     // ── Daten, damit auch die Seiten mit Kennung etwas zu laden haben ──
-    const maxId = (await req('GET', '/api/users/list', admin)).body.users.find(u => u.name === 'Max Mustermann').id;
-    const projekt = (await req('POST', '/api/projects', admin, { name: 'Laden-Testauftrag' })).body.project;
-    const eintrag = (await req('POST', '/api/entries', admin, { date: '2026-09-09', time_from: '07:00', time_to: '15:30', break_minutes: 30, user_id: maxId })).body.entry;
-    await req('POST', '/api/planning', admin, { client: 'Laden-Test', assigned_user_ids: [maxId],
-      days: [{ date: '2027-12-06', time_from: '07:00', time_to: '16:00' }, { date: '2027-12-07', time_from: '07:00', time_to: '16:00' }] });
-    const plan = ((await req('GET', '/api/planning?from=2027-12-01&to=2027-12-31', admin)).body.entries || [])[0];
+    const nr = (antwort, name) => { const b = antwort.body || {}; return (b[name] || b).id; };
+    const familie = nr(await req('POST', '/api/familien', admin, { name: 'Familie Laden' }), 'familie');
+    const kind = nr(await req('POST', '/api/kinder', admin, { familie_id: familie, vorname: 'Lotte', nachname: 'Laden', geburtsdatum: '2024-04-04' }), 'kind');
+    await req('POST', '/api/termine', admin, { titel: 'Laden-Termin', datum: '2027-12-06' });
     const aushang = (await req('POST', '/api/bulletin', admin, { title: 'Laden-Aushang', text: 'x' })).body.entry;
-    const notiz = (await req('POST', '/api/notes', admin, { title: 'Laden-Notiz' })).body.note;   // geöffnete Notiz (Live-Notizen, 26.09.2026)
-    if (!projekt || !eintrag || !plan || !aushang || !notiz) throw new Error('Testdaten fehlen: ' + JSON.stringify({ projekt: !!projekt, eintrag: !!eintrag, plan: !!plan, aushang: !!aushang, notiz: !!notiz }));
+    const notiz = (await req('POST', '/api/notes', admin, { title: 'Laden-Notiz' })).body.note;
+    if (!familie || !kind || !aushang || !notiz) throw new Error('Testdaten fehlen: ' + JSON.stringify({ familie, kind, aushang: !!aushang, notiz: !!notiz }));
 
-    // Jede Adresse, die der Router kennt und die etwas laedt (app-1-core.js, render()).
+    // Jede Adresse, die der Router kennt und die etwas lädt (app-1-core.js, render()).
     const SEITEN = [
-      '/welcome', '/dashboard',
-      '/entry/new', '/entry/' + eintrag.id, '/entry/continue/' + eintrag.id, '/entry/from-project/' + projekt.id,
-      '/planning', '/planning/new', '/planning/edit/' + plan.id, '/planning/replan/' + plan.id,
-      '/planning/edit-group/' + plan.group_id, '/planning/accept/' + plan.id, '/planning/from-project/' + projekt.id,
-      '/users', '/projects', '/settings', '/audit',
-      '/deleted-entries', '/deleted-absences', '/deleted-projects', '/deleted-users',
-      '/documents', '/pdf', '/statistics', '/produkte', '/tools', '/notes', '/notes/' + notiz.id,
-      '/projects/' + projekt.id + '/notiz',   // Projektnotiz (28.09.2026)
-      '/absences', '/absences/urlaub', '/bulletin', '/bulletin/edit/' + aushang.id,
-      '/meldungen',                            // Meldungen (30.09.2026)
-      '/kollegen', '/kollegen/' + maxId,       // Kollegen (05.10.2026)
+      '/start', '/heute', '/heute/2027-12-06', '/kalender', '/abwesenheit', '/vorrat', '/tagesnotizen',
+      '/kinder', '/kinder/' + kind, '/familien', '/nachrichten', '/nachrichten/' + familie, '/nachweis',
+      '/team', '/settings', '/audit', '/papierkorb',
+      '/documents', '/notes', '/notes/' + notiz.id,
+      '/bulletin', '/bulletin/edit/' + aushang.id,
+      '/kontakte',
       '/impressum', '/datenschutz',
     ];
 
@@ -127,6 +119,19 @@ function req(m, p, t, b) {
       modus = 'normal'; await zumStart(); jsFehler = [];
       modus = 'abbrechen';
       await hash(r);
+      // Die geöffnete Notiz ist der eine Sonderfall: Ihr Schreibfeld hält die Verbindung selbst und versucht es
+      // von allein wieder. Ohne Netz steht deshalb keine Fehleranzeige da, sondern das gesperrte Feld mit dem
+      // Hinweis in der Statuszeile — und sobald das Netz zurück ist, verbindet es sich ohne Knopfdruck.
+      if (/^\/notes\/\d+$/.test(r)) {
+        const gesperrt = await warte(() => { const t = document.getElementById('notiz-titel'); const st = document.getElementById('notiz-status');
+          return !!t && t.disabled && !!st && st.textContent.trim().length > 3 && !document.querySelector('.main .spinner'); }, 6000);
+        const status = await seite.evaluate(() => (document.getElementById('notiz-status') || {}).textContent || '');
+        modus = 'normal';
+        const verbunden = await warte(() => { const t = document.getElementById('notiz-titel'); return !!t && !t.disabled && t.value === 'Laden-Notiz'; }, 20000);
+        ok(`${r}: ohne Netz gesperrtes Schreibfeld mit Hinweis (kein Kreisel), danach verbindet es sich von selbst`, gesperrt && verbunden && !jsFehler.length,
+          JSON.stringify({ gesperrt, status, verbunden, jsFehler: jsFehler.slice(0, 2) }));
+        continue;
+      }
       const fehlerDa = await warte(() => !!document.querySelector('.load-error'), 6000);
       const bild = await seite.evaluate(() => {
         const box = document.querySelector('.load-error');
@@ -150,21 +155,9 @@ function req(m, p, t, b) {
         JSON.stringify({ fehlerDa, ...bild, geladen, jsFehler: jsFehler.slice(0, 2) }));
     }
 
-    // Das Projektformular ist keine eigene Adresse, sondern wird vom Board aus geoeffnet.
-    modus = 'normal'; await hash('/projects');
-    await seite.waitForFunction(() => location.hash === '#/projects' && !document.querySelector('.main .spinner'));
-    await sleep(300);
-    modus = 'abbrechen';
-    await seite.evaluate(() => { _boardUsers = []; _boardKategorien = []; renderProjectForm(null); });
-    const pfFehler = await warte(() => !!document.querySelector('.load-error'), 6000);
-    modus = 'normal';
-    if (pfFehler) await seite.evaluate(() => document.querySelector('.load-error button').click());
-    ok('Projektformular (vom Board aus): Fehleranzeige, danach das Formular',
-      pfFehler && await warte(() => !!document.getElementById('projekt-form'), 6000));
-
     // Serverfehler statt Funkloch: dieselbe Anzeige, mit der Meldung des Servers
     modus = 'normal'; await zumStart();
-    modus = 'fehler500'; await hash('/tools');
+    modus = 'fehler500'; await hash('/vorrat');
     const f500 = await warte(() => /Testfehler vom Server/.test((document.querySelector('.load-error') || {}).innerText || ''), 6000);
     ok('Serverfehler (500): Fehleranzeige mit der Meldung des Servers', f500);
 
@@ -178,12 +171,12 @@ function req(m, p, t, b) {
 
     // ─────────────────────────────────────────────────────────────────────────────────────────
     console.log('\nB — langsame Antwort, inzwischen andere Seite: die neue bleibt (R5)');
-    for (const [i, r] of [...SEITEN, '/konto', '/orders'].entries()) {
+    for (const [i, r] of [...SEITEN, '/konto'].entries()) {
       // Abwechselnd zwei Ziele: eines, das SELBST nichts laedt (nur der zentrale Zaehler in
       // render() schuetzt es), und eines, das selbst laedt.
       const ziel = i % 2 ? '/konto' : START;
       modus = 'normal'; await zumStart();
-      if (ziel === START) { await hash('/welcome'); await warte(() => !document.querySelector('.main .spinner'), 6000); }
+      if (ziel === START) { await hash('/start'); await warte(() => !document.querySelector('.main .spinner'), 6000); }
       jsFehler = [];
       modus = 'verzoegern';
       await hash(r);
@@ -204,7 +197,7 @@ function req(m, p, t, b) {
 
     // ─────────────────────────────────────────────────────────────────────────────────────────
     console.log('\nC — Sitzung endet mitten im Laden');
-    for (const r of ['/documents', '/pdf', '/entry/new', '/settings']) {
+    for (const r of ['/documents', '/nachweis', '/kalender', '/settings']) {
       modus = 'normal'; await zumStart(); jsFehler = [];
       modus = 'abgemeldet';
       await hash(r);
@@ -216,20 +209,6 @@ function req(m, p, t, b) {
       modus = 'normal';
       await anmelden();
     }
-
-    // ─────────────────────────────────────────────────────────────────────────────────────────
-    console.log('\nD — Bestellungen: ohne Netz mit Seite, bei Serverfehler Fehleranzeige');
-    modus = 'normal'; await zumStart();
-    modus = 'abbrechen'; await hash('/orders');
-    const ohneNetz = await warte(() => !!document.getElementById('order-add-btn') && !document.querySelector('.load-error'), 8000);
-    ok('ohne Netz: die Bestellseite erscheint trotzdem (Katalog-Spiegel), keine Fehleranzeige', ohneNetz);
-    modus = 'normal'; await zumStart();
-    modus = 'fehler500'; await hash('/orders');
-    const mit500 = await warte(() => !!document.querySelector('.load-error'), 8000);
-    modus = 'normal';
-    if (mit500) await seite.evaluate(() => document.querySelector('.load-error button').click());
-    ok('Serverfehler: Fehleranzeige, „Erneut versuchen" holt die Seite', mit500
-      && await warte(() => !!document.getElementById('order-add-btn'), 8000));
 
   } catch (e) {
     fail++; fails.push('Absturz: ' + e.message); console.log('  ✗ Absturz: ' + e.stack);
