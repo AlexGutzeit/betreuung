@@ -372,3 +372,8 @@ button.kal-zeile:hover { background: var(--primary-light); }
 @media print {
   .seiten-kopf-knoepfe, .monat-wahl button, .nw-wahl select { display: none !important; }
 }
+
+/* Startseite, solange noch keine Familie angelegt ist */
+.start-erste-schritte { border-left: 4px solid var(--primary); }
+.start-erste-schritte ol { margin: .5rem 0 .6rem 1.3rem; padding: 0; }
+.start-erste-schritte li { margin: .45rem 0; line-height: 1.4; }

@@ -197,7 +197,18 @@ function startTeam(s, morgenWort, termineMorgen) {
   if (s.tag.geburtstage.length) heuteZeile.push(`<p>&#127874; ${s.tag.geburtstage.map(g => `${esc(g.vorname)} wird heute ${g.alter}`).join(', ')}!</p>`);
   const morgenText = s.morgen.frei ? `Geschlossen — ${esc(s.morgen.frei.name)}`
     : `${s.morgen.erwartet} ${s.morgen.erwartet === 1 ? 'Kind wird' : 'Kinder werden'} erwartet${s.morgen.abwesend.length ? ` · es ${s.morgen.abwesend.length === 1 ? 'fehlt' : 'fehlen'}: ${s.morgen.abwesend.map(a => `${esc(a.vorname)} (${ABW_TEXT[a.art]})`).join(', ')}` : ''}`;
-  return `
+  // Der allererste Blick in die App: sagen, womit man anfängt. Verschwindet mit der ersten Familie.
+  const ersteSchritte = (s.familien_gesamt === 0 && darfKinder()) ? `
+    <div class="welcome-section start-erste-schritte">
+      <h3>&#128075; Erste Schritte</h3>
+      <ol>
+        ${canSeeSettings() ? '<li><a href="#/settings"><strong>Einstellungen</strong></a> — Name der Einrichtung, übliche Betreuungszeit, Bundesland für die Feiertage</li>' : ''}
+        <li><a href="#/familien"><strong>Familien</strong></a> — die erste Familie anlegen, dann ihre Kinder und die Zugänge der Eltern</li>
+        <li><a href="#/kalender"><strong>Kalender</strong></a> — Schließtage und Termine eintragen</li>
+      </ol>
+      <p class="push-hint">Diese Karte verschwindet, sobald die erste Familie angelegt ist.</p>
+    </div>` : '';
+  return `${ersteSchritte}
     <div class="welcome-section">
       <h3>&#9728;&#65039; Heute <a class="start-mehr" href="#/heute">Tagesübersicht &rarr;</a></h3>
       <div class="start-kacheln">

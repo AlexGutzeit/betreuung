@@ -53,7 +53,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 
 <!-- TESTLISTE:START — erzeugt von scripts/generate-test-index.js, nicht von Hand ändern -->
 
-**94 Tests.** Die Beschreibung ist jeweils die erste Kommentarzeile der Datei.
+**95 Tests.** Die Beschreibung ist jeweils die erste Kommentarzeile der Datei.
 
 | Test | prüft |
 |---|---|
@@ -143,6 +143,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 | `twofa-schema.js` | Die 2FA-Tabellen müssen auf JEDEM Altstand crashfrei nachwachsen — und zwar auf BEIDEN Wegen. |
 | `twofa-schluessel-bestand.js` | Der Schlüssel muss alle Umschaltungen überleben (Alex, 22.08.2026). |
 | `ui-eltern.js` | Was Eltern in der App TUN — durchgeklickt am Handy, und jedes Mal nachgesehen, ob es beim Server angekommen ist. |
+| `ui-leer.js` | Der allererste Tag: frische, LEERE Datenbank — jede Seite steht ohne Daten, und die ersten Schritte gelingen. |
 | `ui-live.js` | Zwei Menschen gleichzeitig in der App: Was die eine tut, sieht die andere OHNE neu zu laden. |
 | `ui-seiten.js` | Jede Seite der App, im echten Browser, für jede Rolle: Sie muss ohne Skriptfehler stehen, zeigen, was sie |
 | `ui-team.js` | Was das Team in der App TUT — durchgeklickt, und jedes Mal nachgesehen, ob es beim Server angekommen ist. |

@@ -55,6 +55,12 @@ module.exports = async function browserTest(name, port, opts = {}) {
       else { gescheitert++; rot.push(text); console.log('  ✗ ' + text + (detail !== undefined ? '  → ' + (typeof detail === 'string' ? detail : JSON.stringify(detail)) : '')); }
     },
     abschnitt(text) { console.log('\n' + text); },
+    /** Passwort eines Erstkontos (admin, leitung) aus dem Server-Protokoll — nur bei `opts.leer`: Der Server
+     *  nennt es beim allerersten Start, und nur dort. */
+    erstPasswort(konto) {
+      const m = fs.readFileSync(log, 'utf8').match(new RegExp(konto + '\\s+->\\s+(\\S+)'));
+      return m ? m[1] : null;
+    },
     /** Neue Sitzung (eigener Browser-Kontext), angemeldet. opts.breite: 390 = Handy (Vorgabe), 1200 = Rechner. */
     async anmelden(benutzer, sopts = {}) {
       const kontext = await browser.createBrowserContext();

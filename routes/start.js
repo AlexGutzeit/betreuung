@@ -79,6 +79,8 @@ function fuerTeam(db, heute, morgen) {
       WHERE a.deleted_at IS NULL AND a.gesehen_am IS NULL AND a.bis >= ? AND ${rechte.KIND_LAEUFT} ORDER BY a.von`).all(heute),
     vorrat_gebracht: db.prepare(`SELECT v.id, v.text, k.vorname FROM vorrat v JOIN kinder k ON k.id = v.kind_id JOIN familien f ON f.id = k.familie_id
       WHERE v.status = 'gebracht' AND ${rechte.KIND_LAEUFT} ORDER BY v.gebracht_am`).all(),
+    // Für die Karte „Erste Schritte": Solange es keine Familie gibt, ist die App noch nicht eingerichtet
+    familien_gesamt: db.prepare('SELECT COUNT(*) AS n FROM familien WHERE deleted_at IS NULL').get().n,
   };
 }
 
