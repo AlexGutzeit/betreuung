@@ -1,0 +1,22 @@
+node_modules
+data/
+.env
+.env.*
+!.env.example
+uploads/
+backups/
+storage/
+
+# Lokale Datenbanken / Clones (nie committen — enthalten echte Daten)
+*.db
+local.db
+
+# Offene Sicherheitsbefunde — erst nach dem Beheben (neutral) in BUGLISTE.md übernehmen
+BUGLISTE-SICHERHEIT.md
+
+# Claude-Code / lokale Editor-Einstellungen
+.claude/
+.deploy-backups/
+
+# Arbeitsplatz-Notizen der KI-Sitzung (lokal, mit privaten Pfaden)
+CLAUDE.md

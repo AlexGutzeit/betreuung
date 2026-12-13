@@ -1,0 +1,43 @@
+{
+  "name": "arbeitsdoku",
+  "version": "1.0.0",
+  "description": "Arbeitsdokumentations-Webapp",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "PORT=3001 DB_PATH=./data/local.db JWT_SECRET=dev-secret-mindestens-32-zeichen-lang node server.js",
+    "clone-db": "bash scripts/clone-db.sh"
+  },
+  "dependencies": {
+    "adm-zip": "^0.6.1",
+    "archiver": "^8.0.0",
+    "bcryptjs": "^3.0.3",
+    "cookie-parser": "^1.4.7",
+    "dejavu-fonts-ttf": "2.37.3",
+    "dotenv": "^18.0.9",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.5.1",
+    "jsonwebtoken": "^9.0.2",
+    "multer": "^2.5.0",
+    "pdfkit": "^0.20.2",
+    "qrcode-svg": "^1.1.0",
+    "sharp": "^0.35.5",
+    "sql.js": "^1.11.0",
+    "web-push": "^3.6.7",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "esbuild": "0.28.2",
+    "puppeteer": "^25.1.0",
+    "quill": "2.0.3",
+    "quill-cursors": "4.3.0",
+    "y-quill": "1.0.0"
+  },
+  "overrides": {
+    "readdir-glob": {
+      "minimatch": "^11.0.10"
+    }
+  }
+}
