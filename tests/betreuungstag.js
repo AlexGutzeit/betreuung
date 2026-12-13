@@ -96,13 +96,11 @@
   r = await t.req('GET', `/api/tag?datum=${heute}`, bea.token);
   t.ok('steht in der Tagesübersicht, noch nicht gesehen', zeile('Emma').abholung.wer === 'Papa' && zeile('Emma').abholung.gesehen === false);
   r = await t.req('GET', '/api/badges', bea.token);
-  t.ok('Zähler der Betreuung: 1', r.body.abwesenheit === 1, r.body);
-  await t.req('PUT', `/api/tag/${emma.id}`, bea.token, { jetzt: 'abgeholt' }).then(async (antwort) => {
-    // „abgeholt" in derselben Minute wie „gebracht" wäre abgeholt <= gebracht — dann die Bringzeit zurücksetzen
-    if (antwort.status === 400) await t.req('PUT', `/api/tag/${emma.id}`, bea.token, { gebracht: '00:01', jetzt: 'abgeholt' });
-  });
+  t.ok('Zähler der Betreuung am Menüpunkt „Heute": 1 — nicht bei „Krank / Urlaub"', r.body.heute === 1 && r.body.abwesenheit === 0, r.body);
+  r = await t.req('PUT', `/api/tag/${emma.id}`, bea.token, { jetzt: 'abgeholt' });
+  t.ok('„abgeholt" geht auch in derselben Minute wie „gebracht"', r.status === 200, r.body);
   r = await t.req('GET', '/api/badges', bea.token);
-  t.ok('mit dem Abholen gilt die Meldung als erledigt (Zähler 0)', r.body.abwesenheit === 0, r.body);
+  t.ok('mit dem Abholen gilt die Meldung als erledigt (Zähler 0)', r.body.heute === 0, r.body);
   await t.gemeldet();
   const idMorgen = (await t.req('POST', '/api/abholungen', papa.token, { kind_id: paul.id, datum: morgen, wer: 'Nachbarin Frau Lenz' })).body.id;
   g = await t.gemeldet();

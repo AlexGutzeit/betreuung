@@ -16,6 +16,7 @@ const path = require('path');
 const { getDb } = require('../database/init');
 const { authenticate } = require('../middleware/auth');
 const { logAudit } = require('../audit');
+const rechte = require('../rechte');
 
 const router = express.Router();
 
@@ -97,13 +98,28 @@ function standFuer(db, userId) {
   } catch (_) { return null; }
 }
 
-// Wer hat ein Bild? Eine Abfrage für die ganze Mannschaft — die Oberfläche braucht das beim
-// Aufbau jeder Liste und soll dafür nicht pro Person nachfragen müssen.
+// Wessen Bild darf dieser Betrachter sehen?
+// Das Team sieht alle. Eltern sehen das Team, sich selbst und die eigene Familie — andere Eltern nur, wenn
+// die sich in der Kontaktliste zeigen (derselbe Haken wie dort, kontakt_profil.zeigen). Ein Foto ist eine
+// Angabe zur Person: Wer sich den anderen Familien nicht zeigen will, zeigt ihnen auch kein Gesicht.
+function darfBildSehen(db, betrachter, zielId) {
+  if (rechte.istTeam(betrachter) || Number(zielId) === betrachter.id) return true;
+  const ziel = db.prepare('SELECT id, role, familie_id FROM users WHERE id = ?').get(zielId);
+  if (!ziel) return false;
+  if (ziel.role !== 'eltern') return true;
+  if (ziel.familie_id && ziel.familie_id === betrachter.familie_id) return true;
+  const profil = db.prepare('SELECT zeigen FROM kontakt_profil WHERE user_id = ?').get(ziel.id);
+  return !!(profil && profil.zeigen);
+}
+
+// Wer hat ein Bild? Eine Abfrage für alle — die Oberfläche braucht das beim Aufbau jeder Liste und soll
+// dafür nicht pro Person nachfragen müssen. Genannt wird nur, wessen Bild man auch abrufen dürfte.
 router.get('/', authenticate, (req, res) => {
   try {
-    const reihen = getDb().prepare('SELECT user_id, updated_at FROM user_avatars').all();
+    const db = getDb();
+    const reihen = db.prepare('SELECT user_id, updated_at FROM user_avatars').all();
     const stand = {};
-    for (const r of reihen) stand[r.user_id] = r.updated_at;
+    for (const r of reihen) if (darfBildSehen(db, req.user, r.user_id)) stand[r.user_id] = r.updated_at;
     res.json({ stand });
   } catch (_) { res.json({ stand: {} }); }
 });
@@ -126,6 +142,8 @@ router.get('/original', authenticate, (req, res) => {
 router.get('/:id', authenticate, (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) return res.status(400).end();
+  // Dieselbe Antwort wie bei „hat kein Bild": So verrät sie nicht, ob es eines gäbe
+  if (!darfBildSehen(getDb(), req.user, id)) return res.status(404).json({ error: 'Kein Bild' });
   // ?g=gross liefert die hohe Aufloesung; ohne Angabe die kleine (der Alltagsfall).
   const groesse = req.query.g === 'gross' ? 'gross' : 'klein';
   let datei = dateiFuer(id, groesse);

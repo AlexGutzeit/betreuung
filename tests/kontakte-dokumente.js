@@ -1,4 +1,4 @@
-// Kontaktliste (wer sieht wen und was) und Dokumentenablage (welche Äste Eltern sehen).
+// Kontaktliste (wer sieht wen und was), Profilbilder (wessen Gesicht Eltern sehen) und Dokumentenablage (welche Äste Eltern sehen).
 //   node tests/kontakte-dokumente.js
 (async () => {
   const t = await require('./hilfen/app')('kontakte-dokumente');
@@ -133,6 +133,32 @@
   for (const id of angelegt) await t.req('DELETE', `/api/documents/${id}`, t.leitung);
   const rest = fs.readdirSync(path.join(__dirname, '..', 'storage', 'documents')).filter(f => angelegt.includes(f));
   t.ok('Testdateien wieder von der Platte', rest.length === 0 && t.db().prepare('SELECT COUNT(*) AS n FROM documents').get().n === 0);
+
+  t.abschnitt('Profilbilder: Eltern sehen die Gesichter anderer Eltern nur mit deren Haken');
+  // Bilder direkt ablegen (Eintrag + Datei) — das Hochladen selbst prüft avatar-api.js
+  const bilder = path.join(__dirname, '..', 'storage', 'avatare');
+  fs.mkdirSync(bilder, { recursive: true });
+  const bildDateien = [];
+  for (const u of [wilma, papa, bea]) {
+    t.db().prepare("INSERT OR REPLACE INTO user_avatars (user_id, updated_at) VALUES (?, '2026-12-01 10:00:00')").run(u.id);
+    const datei = path.join(bilder, `${u.id}.webp`);
+    if (!fs.existsSync(datei)) { fs.writeFileSync(datei, 'kein echtes Bild, nur für den Test'); bildDateien.push(datei); }
+  }
+  const bild = async (token, id) => (await t.req('GET', `/api/avatare/${id}`, token, null, true)).status;
+  const stand = async (token) => Object.keys((await t.req('GET', '/api/avatare', token)).body.stand).map(Number).sort((x, y) => x - y);
+  await profil(wilma.token, { zeigen: false });
+  t.ok('Mutter Sommer: Bild des eigenen Partners und der Betreuerin ja', await bild(mama.token, papa.id) === 200 && await bild(mama.token, bea.id) === 200);
+  t.ok('… das der Mutter Winter NICHT (sie zeigt sich den anderen Familien nicht) — 404, wie „hat kein Bild"', await bild(mama.token, wilma.id) === 404);
+  t.ok('… und die Übersicht nennt sie auch nicht', JSON.stringify(await stand(mama.token)) === JSON.stringify([bea.id, papa.id].sort((x, y) => x - y)), await stand(mama.token));
+  t.ok('Mutter Winter sieht ihr eigenes Bild', await bild(wilma.token, wilma.id) === 200 && (await stand(wilma.token)).includes(wilma.id));
+  t.ok('das Team sieht alle drei', await bild(bea.token, wilma.id) === 200 && await bild(t.leitung, papa.id) === 200 && (await stand(bea.token)).length === 3);
+  await profil(wilma.token, { zeigen: true });
+  t.ok('setzt Mutter Winter den Haken „in der Kontaktliste zeigen", sehen die anderen Eltern auch ihr Bild',
+    await bild(mama.token, wilma.id) === 200 && (await stand(mama.token)).includes(wilma.id));
+  await profil(wilma.token, { zeigen: false });
+  t.ok('Haken wieder raus → wieder verborgen', await bild(mama.token, wilma.id) === 404);
+  t.ok('ohne Anmeldung gibt es kein Bild', await bild(null, bea.id) === 401);
+  for (const datei of bildDateien) { try { fs.unlinkSync(datei); } catch (_) {} }
 
   await t.ende();
 })();

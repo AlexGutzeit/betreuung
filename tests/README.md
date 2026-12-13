@@ -91,7 +91,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 | `geheimnis-krypto.js` | Verschlüsselung der TOTP-Geheimnisse und der Notfall-Schalter (geheimnis.js). |
 | `keine-geheimnisse.js` | Keine Geheimnisse im Repo (Alex, 01.10.2026). |
 | `kollab-buendel.js` | Das Bündel für die gemeinsamen Notizen (Etappe A, Schritt 2 — 26.09.2026). |
-| `kontakte-dokumente.js` | Kontaktliste (wer sieht wen und was) und Dokumentenablage (welche Äste Eltern sehen). |
+| `kontakte-dokumente.js` | Kontaktliste (wer sieht wen und was), Profilbilder (wessen Gesicht Eltern sehen) und Dokumentenablage (welche Äste Eltern sehen). |
 | `konten.js` | Konten: wer wen anlegen, ändern, ausstellen und löschen darf — Team und Eltern. |
 | `legal-pages-ui.js` | Puppeteer-UI-Test: Impressum/Datenschutz — Admin füllt in Einstellungen, Links auf Login-Seite (pre-login) |
 | `legal-pages.js` | API-Test: Impressum/Datenschutz als admin/chef-konfigurierbare Settings + öffentlicher Endpunkt. |
