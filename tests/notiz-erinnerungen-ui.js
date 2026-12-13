@@ -89,7 +89,7 @@ function req(m, p, t, b) {
     // Lena meldet sich gleich an, schaut einmal in die Notizen und bleibt dann auf der Startseite
     const L = await neueSeite();
     await anmelden(L, 'lena');
-    await zu(L, '/notes'); await zu(L, '/welcome');
+    await zu(L, '/notes'); await zu(L, '/start');
 
     console.log('A · Eigentümerin stellt eine Erinnerung in der Notiz');
     const O = await neueSeite();
@@ -162,7 +162,7 @@ function req(m, p, t, b) {
     await notizOeffnen(L2, n1);
     ok('nur lesend — und trotzdem „🔔 Erinnern" im Menü', (await menue(L2)).includes('erinnern'));
     await L2.evaluate(() => document.querySelector('.modal-overlay [data-act="cancel"]').click()); await sleep(200);
-    await zu(L2, '/welcome');
+    await zu(L2, '/start');
 
     console.log('D · Handy');
     const H = await neueSeite(true);

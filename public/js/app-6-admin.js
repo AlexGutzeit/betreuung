@@ -207,7 +207,7 @@ async function renderSettings() {
             <label>Short-Name (max. 12 Zeichen, für Homescreen-Icon)</label>
             <input type="text" class="form-control" id="b-app-short" maxlength="12" value="${esc(S.settings.app_short_name || '')}" placeholder="Betreuung">
           </div>
-          ${colorPickerHtml('b-theme', 'Theme-Farbe', S.settings.theme_color || '#5DB635')}
+          ${colorPickerHtml('b-theme', 'Theme-Farbe', S.settings.theme_color || '#0e7c86')}
           ${colorPickerHtml('b-bg', 'Hintergrund (PWA-Splash)', S.settings.background_color || '#ffffff')}
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
             <button type="submit" class="btn btn-primary">Branding speichern</button>

@@ -109,8 +109,8 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
     ok('kann nicht scharf schalten', r.status === 400 && r.body.code === 'ZWEI_FAKTOR_SELBST_NOETIG', JSON.stringify(r.body));
     ok('… darf aber weiterhin abschalten', (await req('PUT', '/api/settings', chef, { twofa_eltern: 'aus' })).status === 200);
     ok('… und andere Einstellungen ganz normal speichern',
-      (await req('PUT', '/api/settings', chef, { company_name: 'SenTec Elektro' })).status === 200);
-    ok('… die auch ankommen', (await stand(chef)).company_name === 'SenTec Elektro');
+      (await req('PUT', '/api/settings', chef, { company_name: 'Tagespflege Probe' })).status === 200);
+    ok('… die auch ankommen', (await stand(chef)).company_name === 'Tagespflege Probe');
 
     console.log('\n── Lösen bleibt frei — sonst baut man eine Falle ──');
     r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'aus' });

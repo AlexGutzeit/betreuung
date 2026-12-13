@@ -44,10 +44,10 @@ router.get('/manifest.json', (req, res) => {
     name: s.app_name || 'Betreuung',
     short_name: s.app_short_name || s.app_name || 'Betreuung',
     description: 'Organisation der Kindertagespflege: Aushänge, Nachrichten, Kalender, Krank- und Urlaubsmeldungen',
-    start_url: '/#/welcome',
+    start_url: '/#/start',
     display: 'standalone',
     background_color: s.background_color || '#ffffff',
-    theme_color: s.theme_color || '#5DB635',
+    theme_color: s.theme_color || '#0e7c86',
     orientation: 'any',
     icons: [
       ...PWA_SIZES.map(size => ({
@@ -79,7 +79,7 @@ function renderIndex(req, res) {
   }
   const replacements = {
     '{{appName}}': escapeHtml(s.app_name || 'Betreuung'),
-    '{{themeColor}}': escapeHtml(s.theme_color || '#5DB635'),
+    '{{themeColor}}': escapeHtml(s.theme_color || '#0e7c86'),
     '{{bgColor}}': escapeHtml(s.background_color || '#ffffff'),
     '{{iconBase}}': base,
   };

@@ -96,9 +96,9 @@ ok('Leerzeichen im Code stören nicht (Apps zeigen "123 456")',
   totp.pruefe(G, codeJetzt.slice(0, 3) + ' ' + codeJetzt.slice(3), { jetztMs: T0 }) !== null);
 
 console.log('\n── otpauth-URI für den QR-Code ──');
-const uri = totp.otpauthUri(G, 'alex', 'SenTec');
+const uri = totp.otpauthUri(G, 'maria', 'Betreuung');
 ok('beginnt richtig', uri.startsWith('otpauth://totp/'), uri);
-ok('enthält Aussteller und Konto', uri.includes('SenTec%3Aalex'), uri);
+ok('enthält Aussteller und Konto', uri.includes('Betreuung%3Amaria'), uri);
 ok('enthält den Schlüssel', uri.includes('secret=' + G));
 ok('nennt Verfahren, Stellen und Takt ausdrücklich',
   uri.includes('algorithm=SHA1') && uri.includes('digits=6') && uri.includes('period=30'), uri);

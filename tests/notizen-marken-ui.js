@@ -80,11 +80,11 @@ function req(m, p, t, b) {
     // Lena schaut einmal in die Notizen und geht wieder
     const L = await neueSeite();
     await anmelden(L, 'lena');
-    await zu(L, '/notes'); await zu(L, '/welcome');
+    await zu(L, '/notes'); await zu(L, '/start');
     // Vorbedingung, sonst misst A etwas anderes: Lena ist wirklich weg von den Notizen, und ihr Besuch ist gespeichert
     let gesehen = null;
     for (let i = 0; i < 30 && !(gesehen > '2000-01-01 00:00:00'); i++) { gesehen = (await req('GET', '/api/notes', t.lena)).body.gesehen_bis; if (!(gesehen > '2000-01-01 00:00:00')) await sleep(200); }
-    ok('Vorbereitung: Lena war einmal in den Notizen und ist jetzt auf der Startseite', gesehen > '2000-01-01 00:00:00' && await L.evaluate(() => location.hash) === '#/welcome',
+    ok('Vorbereitung: Lena war einmal in den Notizen und ist jetzt auf der Startseite', gesehen > '2000-01-01 00:00:00' && await L.evaluate(() => location.hash) === '#/start',
       JSON.stringify([gesehen, await L.evaluate(() => location.hash)]));
     await sleep(300);
 
@@ -124,7 +124,7 @@ function req(m, p, t, b) {
     ok('… auch nach dem Aufklappen einer Karte', m['Urlaubsplan'] && m['Urlaubsplan'].marke === 'neu' && m['Material Halle 2'].marke === 'bearbeitet');
 
     console.log('C · Nächster Besuch');
-    await zu(L, '/welcome'); await zu(L, '/notes'); await L.waitForSelector('.note-card');
+    await zu(L, '/start'); await zu(L, '/notes'); await L.waitForSelector('.note-card');
     m = await marken(L);
     ok('alles gesehen: keine Marke, nichts hervorgehoben', Object.values(m).every(x => !x.marke && !x.hell), JSON.stringify(m));
 
