@@ -336,26 +336,34 @@ async function start() {
 function offeneNotizenSichern() {
   try { require('./notizen-live').allesSpeichern(); } catch (e) { console.error('Live-Notizen nicht gesichert:', e.message); }
 }
-// Absturz-Schutz (R2): async-Routen antworten mit 500 statt den Server zu beenden; unbehandelte Fehler
-// werden protokolliert, bei echten Programmfehlern erst gesichert, dann neu gestartet.
+// Absturz-Schutz: async-Routen antworten mit 500 statt den Server zu beenden.
 const absturzschutz = require('./absturzschutz');
 absturzschutz.asyncRoutenAbsichern();
-absturzschutz.prozessWaechter({ sichern: () => { offeneNotizenSichern(); saveToFile(); } });
 
-process.on('SIGINT', () => {
-  console.log('\nServer wird beendet...');
-  offeneNotizenSichern();
-  saveToFile();
-  process.exit(0);
-});
+// Als Programm gestartet (`node server.js`): Datenbank öffnen, lauschen, Zeitplaner, Signale.
+// Als Modul geladen (Tests: `require('../server')`) passiert davon NICHTS — der Test öffnet seine eigene
+// Datenbank und lauscht auf einem freien Port; so prüft er genau die Routen, die auch der Betrieb hat.
+if (require.main === module) {
+  // Unbehandelte Fehler werden protokolliert, bei echten Programmfehlern erst gesichert, dann neu gestartet.
+  absturzschutz.prozessWaechter({ sichern: () => { offeneNotizenSichern(); saveToFile(); } });
 
-process.on('SIGTERM', () => {
-  offeneNotizenSichern();
-  saveToFile();
-  process.exit(0);
-});
+  process.on('SIGINT', () => {
+    console.log('\nServer wird beendet...');
+    offeneNotizenSichern();
+    saveToFile();
+    process.exit(0);
+  });
 
-start().catch(err => {
-  console.error('Fehler beim Starten:', err);
-  process.exit(1);
-});
+  process.on('SIGTERM', () => {
+    offeneNotizenSichern();
+    saveToFile();
+    process.exit(0);
+  });
+
+  start().catch(err => {
+    console.error('Fehler beim Starten:', err);
+    process.exit(1);
+  });
+}
+
+module.exports = { app };

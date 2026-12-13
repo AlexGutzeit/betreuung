@@ -97,11 +97,15 @@ router.get('/', authenticate, (req, res) => {
   res.json({ entries });
 });
 
-// „Gesehen": Das Brett wurde geöffnet — alle sichtbaren Aushänge gelten für dieses Konto als gelesen.
-// Nur für Eltern wird das festgehalten (der Lesestand zählt Familien); das Team braucht es nicht.
+// „Gesehen": Das Brett wurde geöffnet. EIN Aufruf für beides, was daran hängt:
+//   * der persönliche Zähler am Menü fällt (user_seen) — für jedes Konto;
+//   * bei Eltern gilt jeder sichtbare Aushang als gelesen (der Lesestand zählt Familien; das Team
+//     erzeugt keine Lesevermerke).
 router.post('/gelesen', authenticate, (req, res) => {
-  if (!rechte.istEltern(req.user)) return res.json({ success: true });
   const db = getDb();
+  db.prepare(`INSERT INTO user_seen (user_id, topic, seen_at) VALUES (?, 'bulletin', ${JETZT})
+    ON CONFLICT(user_id, topic) DO UPDATE SET seen_at = ${JETZT}`).run(req.user.id);
+  if (!rechte.istEltern(req.user)) return res.json({ success: true });
   const ids = db.prepare('SELECT id FROM bulletin_entries WHERE COALESCE(nur_team, 0) = 0').all().map(r => r.id);
   const merken = db.prepare(`INSERT INTO bulletin_gelesen (entry_id, user_id, gelesen_am) VALUES (?, ?, ${JETZT})
     ON CONFLICT(entry_id, user_id) DO UPDATE SET gelesen_am = ${JETZT}`);
