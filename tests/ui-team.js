@@ -48,7 +48,7 @@
   await l.evaluate(() => { const k = [...document.querySelectorAll('.toast button')].filter(x => /Rückgängig/.test(x.textContent)).pop(); k.click(); });
   await t.sleep(500); await t.geladen(l);
   s = await stand(lina.id);
-  t.ok('„Rückgängig" nimmt nur das Abholen zurück', !!s.anwesenheit.gebracht && !s.anwesenheit.abgeholt, s.anwesenheit);
+  t.ok('„Rückgängig" nimmt nur das Abholen zurück', !!(s.anwesenheit && s.anwesenheit.gebracht && !s.anwesenheit.abgeholt), s.anwesenheit);
 
   t.abschnitt('Tagesübersicht: Zeiten von Hand');
   await mehr(lina.id, 'Bring- und Abholzeit eintragen');

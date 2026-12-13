@@ -4,7 +4,6 @@ set -e
 BRANCH=$(git rev-parse --abbrev-ref HEAD)
 if [ "$BRANCH" != "main" ]; then
   echo "Fehler: Nur von 'main' deployen! Aktuell auf Branch: $BRANCH"
-  echo "Tipp: git checkout main && git merge develop"
   exit 1
 fi
 
@@ -14,8 +13,11 @@ fi
 #   DEPLOY_SERVICE  systemd --user Service-Name, der nach dem Sync neu gestartet wird
 [ -f .env.deploy ] && . ./.env.deploy
 DEPLOY_HOST="${DEPLOY_HOST:-user@server.example}"
-DEPLOY_PATH="${DEPLOY_PATH:-/home/user/arbeitsdoku}"
-DEPLOY_SERVICE="${DEPLOY_SERVICE:-arbeitsdoku}"
+DEPLOY_PATH="${DEPLOY_PATH:-/home/user/betreuung}"
+DEPLOY_SERVICE="${DEPLOY_SERVICE:-betreuung}"
+# Port, auf dem der Dienst auf dem Server lauscht (PORT in dessen .env) — für die Probe nach dem Neustart.
+# Läuft auf demselben Rechner schon eine andere App auf 3000, hier und in der .env einen anderen wählen.
+DEPLOY_PORT="${DEPLOY_PORT:-3000}"
 # Optional: Verzeichnis der node/npm-Binaries auf dem Server, falls node dort nicht im
 # (nicht-interaktiven SSH-)PATH liegt — z. B. ein entpacktes node-Tarball. In .env.deploy setzen.
 DEPLOY_NODE_BIN="${DEPLOY_NODE_BIN:-}"
@@ -29,7 +31,7 @@ DEPLOY_STANDBY_NODE_BIN="${DEPLOY_STANDBY_NODE_BIN:-}"
 
 if [ "$DEPLOY_HOST" = "user@server.example" ]; then
   echo "Fehler: DEPLOY_HOST nicht gesetzt. Beispiel:"
-  echo "  DEPLOY_HOST=user@server DEPLOY_PATH=/home/user/arbeitsdoku ./deploy.sh"
+  echo "  DEPLOY_HOST=user@server DEPLOY_PATH=/home/user/betreuung ./deploy.sh"
   echo "  (oder Werte in eine lokale, nicht eingecheckte .env.deploy schreiben)"
   exit 1
 fi
@@ -70,7 +72,7 @@ standby_nachziehen() {
   if ssh "$DEPLOY_STANDBY_HOST" "${DEPLOY_STANDBY_NODE_BIN:+export PATH=\"$DEPLOY_STANDBY_NODE_BIN:\$PATH\"; }
       set -e
       cd $DEPLOY_STANDBY_PATH
-      cp data/arbeitsdoku.db /tmp/startprobe.db
+      cp data/betreuung.db /tmp/startprobe.db
       set +e
       PORT=3999 DB_PATH=/tmp/startprobe.db VAPID_PUBLIC= VAPID_PRIVATE= VAPID_SUBJECT= nohup node server.js >/tmp/startprobe.log 2>&1 &
       probe_pid=\$!
@@ -120,7 +122,7 @@ ssh "$DEPLOY_HOST" "systemctl --user restart $DEPLOY_SERVICE"
 echo "Warte auf den Dienst ..."
 gesund=0
 for i in $(seq 1 20); do
-  if ssh "$DEPLOY_HOST" "curl -sf -o /dev/null http://localhost:3000/health" 2>/dev/null; then
+  if ssh "$DEPLOY_HOST" "curl -sf -o /dev/null http://localhost:$DEPLOY_PORT/health" 2>/dev/null; then
     gesund=1; break
   fi
   sleep 2

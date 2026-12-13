@@ -71,6 +71,28 @@
   t.ok('… und sieht dort auch, dass Emma gebracht wurde', await steht(m, `.start-kind[data-kind="${emma.id}"]`, '07:55'), await t.text(m, `.start-kind[data-kind="${emma.id}"]`));
   t.fehlerfrei();
 
+  t.abschnitt('Wer gerade in der Seite tippt, dem wird sie nicht neu aufgebaut');
+  // Ein Dialog übersteht einen Neuaufbau ohnehin (er hängt außerhalb der Seite) — heikel ist das Tippen IN der
+  // Seite: Baute sie sich neu auf, wäre die Schreibmarke weg und der nächste Buchstabe ginge ins Leere.
+  // Ab sieben Kindern hat die Kinderliste ein Suchfeld.
+  for (const vorname of ['Ole', 'Ida']) await t.api(l, 'POST', '/api/kinder', { familie_id: emma.familie_id, vorname, nachname: 'Sommer', geburtsdatum: '2024-03-03' });
+  await t.gehe(j, 'kinder');
+  await j.click('#ls-kinder');
+  await j.type('#ls-kinder', 'Em');
+  const sichtbar = () => j.evaluate(() => [...document.querySelectorAll('.main [data-suchtext]')].filter(e => e.checkVisibility()).map(e => e.innerText.replace(/\s+/g, ' ').trim().split(' ').slice(0, 3).join(' ')));
+  t.ok('die Suche grenzt die Liste ein', (await sichtbar()).length === 1 && /Emma/.test((await sichtbar())[0]), await sichtbar());
+  await t.api(l, 'POST', '/api/kinder', { familie_id: emma.familie_id, vorname: 'Emil', nachname: 'Sommer', geburtsdatum: '2024-04-04' });
+  await t.sleep(1500);
+  t.ok('ein Live-Signal währenddessen: die Schreibmarke steht noch im Suchfeld', await j.evaluate(() => document.activeElement && document.activeElement.id === 'ls-kinder' && document.activeElement.value === 'Em'),
+    await j.evaluate(() => (document.activeElement || {}).id + ' / ' + (document.getElementById('ls-kinder') || {}).value));
+  t.ok('… und die Liste ist noch die alte (Emil fehlt, obwohl er auf „Em" passt)', (await sichtbar()).length === 1, await sichtbar());
+  await j.keyboard.type('m');
+  t.ok('Weitertippen landet im Feld', await j.$eval('#ls-kinder', e => e.value) === 'Emm');
+  await t.gehe(j, 'start'); await t.gehe(j, 'kinder');
+  await t.fuelle(j, '#ls-kinder', 'Em');
+  t.ok('beim nächsten eigenen Schritt ist der neue Stand da (Emma und Emil)', (await sichtbar()).length === 2, await sichtbar());
+  t.fehlerfrei();
+
   t.abschnitt('Kalender, Aushänge und Vorrat bei den Eltern');
   await t.gehe(m, 'kalender');
   const naechste = tagPlus(heute, 1);

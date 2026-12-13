@@ -1,13 +1,13 @@
 <svg width="512" height="512" viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+  <!-- Standard-Icon der App: ein Haus mit Herz auf dem Farbverlauf der Vorgabefarbe (#0e7c86) -->
   <defs>
     <linearGradient id="verlauf" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#72cf44"/>
-      <stop offset="1" stop-color="#1c4a28"/>
+      <stop offset="0" stop-color="#4fc7c0"/>
+      <stop offset="1" stop-color="#0a5a66"/>
     </linearGradient>
   </defs>
   <rect width="64" height="64" rx="16" fill="url(#verlauf)"/>
-  <circle cx="28" cy="31" r="15" fill="none" stroke="#fff" stroke-width="4.6"/>
-  <path d="M28 22v9.5l6.5 3.8" stroke="#fff" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-  <circle cx="46" cy="45" r="11" fill="#fff"/>
-  <path d="M41 45.2l3.4 3.4 6.4-6.6" stroke="#4a9229" stroke-width="3.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M19 31.5V47a3 3 0 0 0 3 3h20a3 3 0 0 0 3-3V31.5L32 19.5z" fill="#fff"/>
+  <path d="M12.5 33.5 32 15l19.500 18.500" stroke="#fff" stroke-width="4.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M32 46c-5.600-3.900-8-6.500-8-9.500a4.300 4.300 0 0 1 8-2.200 4.300 4.300 0 0 1 8 2.200c0 3-2.400 5.600-8 9.500z" fill="#0e7c86"/>
 </svg>
