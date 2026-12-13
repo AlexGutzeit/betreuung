@@ -43,7 +43,7 @@ router.get('/manifest.json', (req, res) => {
   const manifest = {
     name: s.app_name || 'Betreuung',
     short_name: s.app_short_name || s.app_name || 'Betreuung',
-    description: 'Arbeitszeiterfassung und Dokumentation',
+    description: 'Organisation der Kindertagespflege: Aushänge, Nachrichten, Kalender, Krank- und Urlaubsmeldungen',
     start_url: '/#/welcome',
     display: 'standalone',
     background_color: s.background_color || '#ffffff',

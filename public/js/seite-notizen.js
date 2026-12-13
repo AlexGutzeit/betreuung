@@ -577,7 +577,7 @@ async function notizGaesteDialog(note) {
     };
     inhalt.innerHTML = `
       ${zugangHtml()}
-      ${!d.erlaubt ? '<p class="gast-hinweis gast-hinweis--warnung">Gastzugänge sind in den Einstellungen der Firma abgeschaltet. Bestehende Zugänge gelten erst wieder, wenn sie eingeschaltet werden.</p>' : ''}
+      ${!d.erlaubt ? '<p class="gast-hinweis gast-hinweis--warnung">Gastzugänge sind in den Einstellungen abgeschaltet. Bestehende Zugänge gelten erst wieder, wenn sie eingeschaltet werden.</p>' : ''}
       ${d.gaeste.length ? `<div class="gast-liste-kopf"><h4>Gäste dieser Notiz (${d.gaeste.length})</h4><span class="gast-hinweis">Zum Bearbeiten auf einen Gast tippen.</span></div>
         <ul class="gast-liste">${d.gaeste.map(zeile).join('')}</ul>` : '<p class="gast-hinweis">Noch keine Gäste. Gäste brauchen kein Konto — sie bekommen einen Link und ein Passwort.</p>'}
       ${d.erlaubt ? `<details class="gast-neu-klappe"${d.gaeste.length ? '' : ' open'}>

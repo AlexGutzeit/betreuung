@@ -1,7 +1,7 @@
 {
   "name": "SenTec",
   "short_name": "SenTec",
-  "description": "Arbeitszeiterfassung und Dokumentation",
+  "description": "Organisation der Kindertagespflege: Aushänge, Nachrichten, Kalender, Krank- und Urlaubsmeldungen",
   "start_url": "/#/welcome",
   "display": "standalone",
   "background_color": "#ffffff",

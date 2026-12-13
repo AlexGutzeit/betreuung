@@ -183,7 +183,7 @@ async function renderSettings() {
         <form id="legal-form">
           <div class="form-group">
             <label>Impressum</label>
-            <textarea class="form-control" id="s-legal-impressum" rows="8" placeholder="Firmenname, Anschrift, Vertretungsberechtigte/r, Kontakt (E-Mail/Telefon), ggf. USt-IdNr. …">${esc(S.settings.legal_impressum || '')}</textarea>
+            <textarea class="form-control" id="s-legal-impressum" rows="8" placeholder="Name der Einrichtung, Anschrift, verantwortliche Person, Kontakt (E-Mail/Telefon) …">${esc(S.settings.legal_impressum || '')}</textarea>
           </div>
           <div class="form-group">
             <label>Datenschutzerklärung</label>
@@ -679,7 +679,7 @@ openssl ec -in privat.pem -pubout -outform der | base64 | tr -d '\n' &gt; oeffen
     if (!eintraege.length) {
       liste.innerHTML = `<div class="warning-box" style="margin:.4rem 0">
         <strong>Sicherungen sind derzeit unverschlüsselt.</strong> Wer eine heruntergeladene Datei
-        in die Hand bekommt, liest alle Kundendaten im Klartext. Ein Schlüssel genügt, um das zu
+        in die Hand bekommt, liest alle Daten der Kinder und Familien im Klartext. Ein Schlüssel genügt, um das zu
         ändern.</div>`;
     } else {
       liste.innerHTML = eintraege.map(e => {
