@@ -1410,12 +1410,6 @@ function promptModal(message, opts = {}) {
   });
 }
 
-// Arbeitszeit-Vorgaben der Firma holen (einmal je Sitzung). Eigener, schmaler Endpunkt: die
-// vollständigen Einstellungen darf nur Chef/Admin lesen, diese drei Werte braucht aber jeder —
-// sonst wäre die Vorbelegung für Mitarbeiter falsch.
-// Bei Netzproblemen gelten dieselben Rückfallwerte wie im Backend (07:00 / 8 h / 30 min), damit die
-// Vorbelegung nie leer bleibt.
-
 // „2026-06-30" → „30.06.2026"
 function datumDe(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
@@ -1423,10 +1417,9 @@ function datumDe(iso) {
 }
 
 // --- Meldung angetippt: hinspringen und hervorheben (29.09.2026) ---------------------------------------
-// Eine Push-Meldung bringt ihr genaues Ziel mit ({ art, id[, datum] }, push.js). Es setzt dieselben Merker,
-// die schon die Willkommensseite für ihre Sprünge nutzt (S._aushangZiel, S._planungZiel, S._abwesenheitZiel),
-// dazu neue für Notiz, Projekt und Bestellung. Die jeweilige Seite liest ihren Merker beim Zeichnen, scrollt
-// hin und hebt kurz hervor. Vorher landete man nur im Menü (und bei einer Erinnerung auf „heute").
+// Eine Push-Meldung bringt ihr genaues Ziel mit ({ art, id[, datum] }, push.js). Denselben Merker setzt die
+// Startseite für ihre Sprünge (Termin, Aushang). Die jeweilige Seite nimmt ihn beim Zeichnen (zielNehmen),
+// scrollt hin und hebt kurz hervor — sonst landete man nur irgendwo auf der Seite.
 function zielVormerken(ziel) {
   if (!ziel || !ziel.art) return;
   // EIN Merker für alle Seiten: { art, id, datum }. Die Seite, die ihn brauchen kann, nimmt ihn sich beim
