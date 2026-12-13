@@ -1,0 +1,374 @@
+/* ================================================================
+   Betreuung — die Seiten der Tagespflege
+   ================================================================
+   Gehört zu public/js/seite-*.js und bausteine.js. style.css bleibt der Unterbau (Anmeldung, Menü, Karten,
+   Knöpfe, Konto, Einstellungen, Notizen) — hier steht nur, was die neuen Seiten brauchen.
+   Grundsatz: erst das Handy (eine Spalte, große Tippflächen — an der Tür hat man ein Kind auf dem Arm),
+   breitere Bildschirme bekommen mehr Luft. */
+
+/* --- Gerüst --- */
+.seite { max-width: 900px; margin: 0 auto; }
+.seite--breit { max-width: 1100px; }
+.seiten-kopf { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin: 0.25rem 0 1rem; }
+.seiten-kopf h2 { font-size: 1.35rem; }
+.seiten-kopf-knoepfe { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.karten-kopf { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.6rem; }
+.karten-kopf h3 { margin: 0; }
+.card h3 { font-size: 1.05rem; margin-bottom: 0.6rem; }
+.card h4 { font-size: 0.85rem; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.03em; margin: 0.2rem 0 0.4rem; }
+.card--aufgabe { border-left: 4px solid var(--warning); }
+details.card > summary { cursor: pointer; font-weight: 600; color: var(--text-light); }
+details.card[open] > summary { margin-bottom: 0.75rem; }
+.leer-hinweis { color: var(--text-lighter); font-size: 0.9rem; padding: 0.4rem 0; }
+.zurueck { margin: 0 0 0.6rem; font-size: 0.9rem; }
+.zurueck a { color: var(--primary-hover); text-decoration: none; }
+.form-label { display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 0.3rem; color: var(--text); }
+.form-knoepfe { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 1rem; }
+.feld-mit-knopf { display: flex; gap: 0.4rem; }
+.feld-mit-knopf .form-control { flex: 1; min-width: 0; }
+.tf-eingerueckt { margin-left: 1.6rem; }
+.hinweis-box--eltern { border-left-color: var(--warning); background: var(--warning-light); }
+.monat-wahl { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.monat-wahl strong { font-size: 1.05rem; min-width: 9.5rem; text-align: center; }
+.badge-leitung { background: #dbeafe; color: #1d4ed8; }
+.badge-betreuer { background: #dcfce7; color: #15803d; }
+.badge-eltern { background: #fef3c7; color: #92400e; }
+[hidden] { display: none !important; }
+
+/* --- Marken (kleine Zustandsschilder) --- */
+.marke { display: inline-block; padding: 0.1rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: var(--border); color: var(--text-light); white-space: nowrap; vertical-align: middle; }
+.marke--gut { background: var(--success-light); color: #15803d; }
+.marke--aus { background: #eef1f5; color: var(--text-lighter); font-weight: 500; }
+.marke--offen { background: var(--warning-light); color: #92400e; }
+.marke--info { background: #dbeafe; color: #1d4ed8; }
+.marke--krank { background: var(--abs-krank-bg); color: var(--abs-krank-fg); }
+.marke--urlaub { background: var(--abs-urlaub-bg); color: var(--abs-urlaub-fg); }
+.marke--sonstiges { background: #ede9fe; color: #5b21b6; }
+
+/* --- Auswahl: Antipp-Vorschläge, Radio- und Hakenreihen --- */
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.4rem; }
+.chip { border: 1px solid var(--border); background: var(--bg); border-radius: 999px; padding: 0.3rem 0.7rem; font-size: 0.8rem; cursor: pointer; color: var(--text); font-family: inherit; }
+.chip:hover { border-color: var(--primary); background: var(--primary-light); }
+.wahl { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.9rem; cursor: pointer; padding: 0.3rem 0; }
+.wahl input { width: 1.1rem; height: 1.1rem; flex: 0 0 auto; cursor: pointer; }
+.wahl-reihe { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; }
+.wahl--zeile { display: flex; margin-bottom: 0.2rem; }
+.kind-wahl { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 0.1rem 0.75rem; }
+.wahl--alle { grid-column: 1 / -1; border-bottom: 1px solid var(--border); margin-bottom: 0.2rem; }
+.kind-kreis { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: #fff; font-weight: 700; flex: 0 0 auto; line-height: 1; }
+
+/* --- Formular-Dialog --- */
+.form-dialog .modal { padding: 0; display: flex; flex-direction: column; }
+.form-dialog-form { display: flex; flex-direction: column; min-height: 0; }
+.form-dialog .modal-body { max-height: min(68vh, 640px); }
+.form-dialog-fuss { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.85rem 1.25rem; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.form-dialog-zusatz, .form-dialog-haupt { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.form-dialog-haupt { margin-left: auto; }
+.form-dialog-fehler { margin-top: 0.5rem; }
+
+/* --- Startseite --- */
+.start-datum { color: var(--text-light); font-size: 0.95rem; }
+.start-banner { border-radius: var(--radius); padding: 0.8rem 1rem; margin-bottom: 1rem; font-size: 0.95rem; background: var(--warning-light); color: #92400e; border: 1.5px solid var(--warning); }
+.start-banner--geschlossen { background: var(--danger-light); color: #991b1b; border-color: var(--danger); }
+.start-banner--wochenende { background: #eef2ff; color: #3730a3; border-color: #a5b4fc; }
+.start-banner--hinweis { background: #eff6ff; color: #1e40af; border-color: #93c5fd; }
+.start-banner a { color: inherit; font-weight: 600; }
+.start-mehr { margin-left: auto; font-size: 0.8rem; font-weight: 500; color: var(--primary-hover); text-decoration: none; }
+.start-kinder { display: grid; gap: 1rem; }
+.start-kind + .start-kind { border-top: 1px solid var(--border); padding-top: 1rem; }
+.start-kind-kopf { display: flex; align-items: center; gap: 0.75rem; }
+.start-kind-name { font-size: 1.15rem; }
+.start-kind-stand { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.2rem; }
+.start-kind-knoepfe { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.7rem; }
+.start-kind-knoepfe--unten { border-top: 1px solid var(--border); padding-top: 0.9rem; margin-top: 0; }
+.start-notiz, .start-vorrat { display: block; margin-top: 0.6rem; padding: 0.55rem 0.75rem; border-radius: 8px; font-size: 0.9rem; background: var(--bg); color: var(--text); text-decoration: none; }
+.start-vorrat { background: var(--warning-light); }
+.start-vorrat-posten { display: inline-flex; align-items: center; gap: 0.35rem; margin: 0.15rem 0.5rem 0.15rem 0; }
+.start-morgen { border-left: 4px solid var(--primary); }
+.start-mitbringen { font-size: 1rem; }
+.start-aufgabe { border-left: 4px solid var(--warning); }
+.start-zeile { display: block; padding: 0.5rem 0; color: var(--text); text-decoration: none; font-size: 0.92rem; border-top: 1px solid var(--border); }
+.start-zeile:first-of-type { border-top: none; }
+.start-liste { list-style: none; display: grid; gap: 0.3rem; font-size: 0.92rem; }
+.start-liste--wetter li { padding: 0.15rem 0; }
+.start-termine { display: grid; gap: 0.4rem; }
+.start-termin { display: flex; gap: 0.65rem; padding: 0.55rem 0.7rem; border-radius: 8px; background: var(--bg); color: var(--text); text-decoration: none; border-left: 4px solid var(--primary); }
+.start-termin--geschlossen { border-left-color: var(--danger); background: var(--danger-light); }
+.start-termin--ausflug { border-left-color: #16a34a; }
+.start-termin--fest { border-left-color: #db2777; }
+.start-termin--elternabend { border-left-color: #7c3aed; }
+.start-termin-symbol { font-size: 1.25rem; line-height: 1.4; }
+.start-termin-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; font-size: 0.92rem; }
+.start-termin-wann { color: var(--text-light); font-size: 0.82rem; }
+.start-termin-mit { font-size: 0.85rem; }
+.start-kacheln { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin-bottom: 0.6rem; }
+.start-kachel { display: flex; flex-direction: column; align-items: center; padding: 0.7rem 0.3rem; border-radius: 10px; background: var(--bg); text-decoration: none; color: var(--text); }
+.start-kachel-zahl { font-size: 1.7rem; font-weight: 700; line-height: 1.1; }
+.start-kachel-text { font-size: 0.75rem; color: var(--text-light); }
+.start-kachel--da { background: var(--success-light); }
+.start-kachel--fehlt { background: var(--abs-krank-bg); }
+
+/* --- Heute --- */
+.heute-zahlen { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; font-size: 0.95rem; color: var(--text-light); }
+.heute-zahlen strong { color: var(--text); font-size: 1.1rem; }
+.heute-liste { padding: 0.25rem 0.75rem; }
+.heute-zeile { display: flex; align-items: flex-start; gap: 0.75rem; padding: 0.8rem 0.25rem; border-bottom: 1px solid var(--border); }
+.heute-zeile:last-child { border-bottom: none; }
+.heute-zeile--da { background: linear-gradient(90deg, var(--success-light), transparent 40%); }
+.heute-zeile--weg, .heute-zeile--fehlt { opacity: 0.78; }
+.heute-kind { text-decoration: none; }
+.heute-mitte { flex: 1; min-width: 0; display: grid; gap: 0.2rem; }
+.heute-name { font-size: 1.02rem; }
+.heute-klein { font-size: 0.8rem; color: var(--text-light); }
+.heute-allergie { font-size: 0.82rem; color: #b45309; font-weight: 600; }
+.heute-abholung { font-size: 0.88rem; padding: 0.3rem 0.5rem; border-radius: 6px; background: #eff6ff; color: #1e40af; }
+.heute-abholung--neu { background: var(--warning-light); color: #92400e; outline: 1.5px solid var(--warning); }
+.heute-zeichen { display: flex; gap: 0.6rem; font-size: 0.85rem; color: var(--text-light); }
+.heute-rechts { display: flex; gap: 0.35rem; align-items: center; flex: 0 0 auto; }
+.heute-knopf { min-width: 5.6rem; min-height: 2.75rem; font-weight: 600; }
+.heute-mehr { min-height: 2.75rem; padding: 0.4rem 0.7rem; font-size: 1.1rem; }
+
+/* --- Krank / Urlaub --- */
+.abw-karte { display: flex; align-items: flex-start; gap: 0.7rem; padding: 0.7rem 0; border-bottom: 1px solid var(--border); }
+.abw-karte:last-child { border-bottom: none; }
+.abw-karte--vorbei { opacity: 0.7; }
+.abw-symbol { font-size: 1.4rem; line-height: 1.2; }
+.abw-text { flex: 1; min-width: 0; font-size: 0.93rem; }
+.abw-kommentar { margin-top: 0.15rem; color: var(--text-light); }
+.abw-meta { font-size: 0.75rem; color: var(--text-lighter); margin-top: 0.15rem; }
+.abw-knoepfe { display: flex; gap: 0.35rem; flex-wrap: wrap; justify-content: flex-end; }
+.abw-vergangen .abw-karte:first-of-type { border-top: 1px solid var(--border); }
+.abwm-rahmen { overflow-x: auto; }
+.abwm { border-collapse: collapse; font-size: 0.72rem; width: 100%; }
+.abwm th, .abwm td { border: 1px solid var(--border); min-width: 1.45rem; height: 1.7rem; text-align: center; padding: 0; font-weight: 500; }
+.abwm thead th span { display: block; font-size: 0.6rem; color: var(--text-lighter); }
+.abwm .abwm-name { position: sticky; left: 0; background: var(--card); text-align: left; padding: 0 0.5rem 0 0.25rem; white-space: nowrap; min-width: 6.5rem; font-size: 0.82rem; z-index: 1; }
+.abwm .abwm-name .kind-kreis { vertical-align: middle; margin-right: 0.2rem; }
+.abwm .abwm-we { background: #f1f5f9; }
+.abwm .abwm-frei, .abwm-probe.abwm-frei { background: repeating-linear-gradient(45deg, #f3e8ff, #f3e8ff 4px, #faf5ff 4px, #faf5ff 8px); }
+.abwm .abwm-krank, .abwm-probe.abwm-krank { background-color: var(--abs-krank-fg); cursor: pointer; }
+.abwm .abwm-urlaub, .abwm-probe.abwm-urlaub { background-color: var(--abs-urlaub-fg); cursor: pointer; }
+.abwm .abwm-sonstiges, .abwm-probe.abwm-sonstiges { background-color: #7c3aed; cursor: pointer; }
+.abwm .abwm-heute { box-shadow: inset 0 0 0 2px var(--primary); }
+.abwm-legende { font-size: 0.78rem; color: var(--text-light); margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.2rem 0.9rem; align-items: center; }
+.abwm-probe { display: inline-block; width: 0.85rem; height: 0.85rem; border-radius: 3px; vertical-align: middle; margin-right: 0.2rem; }
+
+/* --- Vorrat und Tagesnotizen --- */
+.vorrat-zeile, .tn-zeile { display: flex; align-items: center; gap: 0.7rem; padding: 0.65rem 0; border-bottom: 1px solid var(--border); }
+.vorrat-zeile:last-child, .tn-zeile:last-child { border-bottom: none; }
+.vorrat-text, .tn-zeile-text { flex: 1; min-width: 0; }
+.vorrat-kind { color: var(--text-light); font-size: 0.85rem; }
+.vorrat-meta { font-size: 0.75rem; color: var(--text-lighter); }
+.vorrat-knoepfe { display: flex; gap: 0.35rem; flex-wrap: wrap; justify-content: flex-end; }
+.vorrat-zeile--erledigt { opacity: 0.65; }
+.tn-zeile { align-items: flex-start; }
+.tn-zeile--fehlt { opacity: 0.6; }
+.tn-karte { padding: 0.5rem 0; border-bottom: 1px solid var(--border); }
+.tn-karte:last-child { border-bottom: none; }
+.tn-kopf { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.3rem; }
+.tn-kurz { font-size: 0.9rem; color: var(--text-light); }
+.tn-text { font-size: 0.95rem; margin-top: 0.2rem; line-height: 1.45; }
+.tn-leer { font-size: 0.85rem; color: var(--text-lighter); }
+
+/* --- Kalender --- */
+.kal-titel { font-size: 1.15rem !important; }
+.kal-ausfall { margin-left: auto; }
+.kal-blatt { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+.kal-kopf { background: var(--bg); text-align: center; font-size: 0.75rem; font-weight: 600; color: var(--text-light); padding: 0.3rem 0; }
+.kal-zelle { background: var(--card); min-height: 5.2rem; padding: 0.2rem; display: flex; flex-direction: column; gap: 2px; cursor: pointer; overflow: hidden; }
+.kal-zelle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.kal-zelle--fremd { background: #f8fafc; }
+.kal-zelle--fremd .kal-nr { color: var(--text-lighter); opacity: 0.6; }
+.kal-zelle--we { background: #f8fafc; }
+.kal-zelle--frei { background: #faf5ff; }
+.kal-nr { font-size: 0.78rem; font-weight: 600; color: var(--text-light); align-self: flex-end; width: 1.5rem; height: 1.5rem; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.kal-zelle--heute .kal-nr { background: var(--primary); color: #fff; }
+.kal-eintrag { display: block; font-size: 0.68rem; line-height: 1.25; padding: 1px 4px; border-radius: 3px; background: var(--primary-light); color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-left: 3px solid var(--primary); }
+.kal-eintrag--geschlossen { background: var(--danger-light); border-left-color: var(--danger); color: #991b1b; }
+.kal-eintrag--ausflug { background: #dcfce7; border-left-color: #16a34a; }
+.kal-eintrag--fest { background: #fce7f3; border-left-color: #db2777; }
+.kal-eintrag--elternabend { background: #ede9fe; border-left-color: #7c3aed; }
+.kal-eintrag--feiertag { background: #f3e8ff; border-left-color: #a855f7; color: #6b21a8; }
+.kal-eintrag--geburtstag { background: #fef3c7; border-left-color: #f59e0b; }
+.kal-eintrag--team { opacity: 0.75; font-style: italic; }
+.kal-tag { display: flex; gap: 0.75rem; padding: 0.55rem 0; border-top: 1px solid var(--border); }
+.kal-tag:first-of-type { border-top: none; }
+.kal-tag--vorbei { opacity: 0.55; }
+.kal-tag-datum { flex: 0 0 2.6rem; display: flex; flex-direction: column; align-items: center; font-size: 0.8rem; color: var(--text-light); padding-top: 0.25rem; }
+.kal-tag-datum span { font-size: 1.15rem; font-weight: 700; color: var(--text); }
+.kal-tag--heute .kal-tag-datum span { color: var(--primary-hover); }
+.kal-tag-eintraege { flex: 1; min-width: 0; display: grid; gap: 0.3rem; }
+.kal-zeile { display: flex; flex-direction: column; gap: 0.15rem; text-align: left; width: 100%; font: inherit; font-size: 0.92rem; padding: 0.5rem 0.7rem; border-radius: 8px; border: none; background: var(--bg); border-left: 4px solid var(--primary); color: var(--text); cursor: pointer; }
+button.kal-zeile:hover { background: var(--primary-light); }
+.kal-zeile--geschlossen { background: var(--danger-light); border-left-color: var(--danger); }
+.kal-zeile--ausflug { border-left-color: #16a34a; }
+.kal-zeile--fest { border-left-color: #db2777; }
+.kal-zeile--elternabend { border-left-color: #7c3aed; }
+.kal-zeile--feiertag { background: #faf5ff; border-left-color: #a855f7; cursor: default; }
+.kal-zeile--geburtstag { background: #fffbeb; border-left-color: #f59e0b; cursor: default; }
+.kal-zeile-mit { font-size: 0.82rem; color: var(--text-light); }
+.termin-wann { font-size: 1.02rem; }
+.termin-block { margin-top: 0.9rem; padding-top: 0.75rem; border-top: 1px solid var(--border); }
+.termin-block h4 { font-size: 0.9rem; margin-bottom: 0.4rem; }
+.termin-mitbringen ul { margin-left: 1.2rem; }
+.termin-zusage-knoepfe { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.termin-zusage-knoepfe .btn { flex: 1; min-height: 2.75rem; }
+.termin-zusagen, .termin-beitraege { list-style: none; display: grid; gap: 0.3rem; font-size: 0.9rem; }
+.termin-beitraege li { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; padding: 0.3rem 0; border-bottom: 1px dashed var(--border); }
+.termin-beitrag-neu { display: flex; gap: 0.4rem; margin-top: 0.5rem; }
+.termin-beitrag-neu .form-control { flex: 1; min-width: 0; }
+
+/* --- Kinder und Steckbrief --- */
+.kind-karten { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 0.6rem; }
+.kind-karte { display: flex; gap: 0.75rem; align-items: center; padding: 0.7rem; border: 1px solid var(--border); border-radius: 10px; text-decoration: none; color: var(--text); }
+.kind-karte:hover { border-color: var(--primary); background: var(--primary-light); }
+.kind-karte--ruht { opacity: 0.65; }
+.kind-karte-text { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; font-size: 0.85rem; color: var(--text-light); }
+.kind-karte-text strong { font-size: 1rem; color: var(--text); }
+.kind-karte-allergie { color: #b45309; font-weight: 600; }
+.steck-kopf { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.steck-kopf > div { flex: 1; min-width: 12rem; }
+.steck-kopf h2 { font-size: 1.4rem; }
+.steck-kopf p { color: var(--text-light); font-size: 0.9rem; }
+.steck-allergie { border-left: 4px solid var(--warning); background: var(--warning-light); }
+.steck-allergie h3 { color: #92400e; }
+.steck-zeile { display: grid; grid-template-columns: 10rem 1fr; gap: 0.25rem 0.75rem; padding: 0.4rem 0; border-top: 1px solid var(--border); font-size: 0.93rem; }
+.steck-zeile:first-of-type { border-top: none; }
+.steck-name { color: var(--text-light); }
+.steck-wert--leer { color: var(--text-lighter); font-style: italic; }
+.steck-liste { list-style: none; display: grid; gap: 0.2rem; }
+.steck-liste--haken li { color: #15803d; }
+.steck-knoepfe { display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.75rem; }
+.zeiten-raster { display: grid; grid-template-columns: 4.2rem 1fr 1fr; gap: 0.35rem 0.5rem; align-items: center; max-width: 24rem; }
+.zeiten-tag { display: flex; align-items: center; gap: 0.35rem; font-weight: 600; font-size: 0.9rem; }
+.zeiten-tag input { width: 1.1rem; height: 1.1rem; }
+.kontakt-zeile { display: grid; grid-template-columns: 1.4fr 1fr 1.2fr auto; gap: 0.35rem 0.5rem; align-items: center; padding: 0.6rem 0; border-bottom: 1px solid var(--border); }
+.kontakt-zeile .wahl { grid-row: 2; font-size: 0.82rem; }
+.kontakt-zeile > button { grid-row: 1; grid-column: 4; }
+
+/* --- Familien und Team --- */
+.familie-notiz { font-size: 0.88rem; color: var(--text-light); margin-bottom: 0.6rem; }
+.familie-spalten { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+.familie-spalten > div { display: grid; gap: 0.35rem; align-content: start; justify-items: start; }
+.familie-kind { display: flex; align-items: center; gap: 0.5rem; text-decoration: none; color: var(--text); padding: 0.2rem 0; font-size: 0.95rem; }
+.familie-kind:hover span { text-decoration: underline; }
+.familie-konto, .team-zeile { display: flex; align-items: center; gap: 0.6rem; width: 100%; text-align: left; font: inherit; background: none; border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem 0.6rem; cursor: pointer; color: var(--text); }
+.familie-konto:hover:not(:disabled), .team-zeile:hover { border-color: var(--primary); background: var(--primary-light); }
+.familie-konto:disabled { cursor: default; }
+.familie-konto > span:first-child { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 0.93rem; }
+.familie-konto small, .team-text small { color: var(--text-lighter); font-size: 0.76rem; }
+.familie-konto--aus, .team-zeile--aus { opacity: 0.6; }
+.team-zeile { margin-bottom: 0.4rem; padding: 0.6rem 0.75rem; }
+.team-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 0.4rem; }
+.team-text small { flex-basis: 100%; }
+.zugang-kasten { background: var(--bg); border-radius: 8px; padding: 0.75rem 1rem; margin: 0.75rem 0; display: grid; gap: 0.4rem; }
+.zugang-kasten div { display: grid; grid-template-columns: 7rem 1fr; gap: 0.5rem; font-size: 0.93rem; }
+.zugang-kasten span { color: var(--text-light); }
+.zugang-kasten strong { word-break: break-all; user-select: all; }
+.zugang-passwort { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 1.05rem; letter-spacing: 0.02em; }
+
+/* --- Nachrichten --- */
+.faeden { padding: 0.25rem 0.75rem; }
+.faden-zeile { display: grid; gap: 0.15rem; padding: 0.75rem 0.25rem; border-bottom: 1px solid var(--border); text-decoration: none; color: var(--text); }
+.faden-zeile:last-child { border-bottom: none; }
+.faden-zeile--neu { background: linear-gradient(90deg, var(--primary-light), transparent 60%); }
+.faden-kopf { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.faden-kinder { font-size: 0.82rem; color: var(--text-light); }
+.faden-zahl { position: static; margin-left: auto; }
+.faden-vorschau { font-size: 0.87rem; color: var(--text-light); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.faden-zeit { font-size: 0.72rem; color: var(--text-lighter); }
+.faden-karte { display: flex; flex-direction: column; }
+.faden-titel { display: flex; align-items: baseline; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 0.4rem; }
+.faden-titel h2 { font-size: 1.2rem; }
+.faden-aeltere { align-self: center; margin-bottom: 0.5rem; }
+.faden-verlauf { display: flex; flex-direction: column; gap: 0.4rem; min-height: 8rem; max-height: calc(100vh - 21rem); overflow-y: auto; padding: 0.5rem 0.25rem; }
+.faden-tag { align-self: center; font-size: 0.72rem; color: var(--text-lighter); background: var(--bg); border-radius: 999px; padding: 0.1rem 0.7rem; margin: 0.4rem 0 0.1rem; }
+.nachricht { display: flex; }
+.nachricht--meine { justify-content: flex-end; }
+.nachricht-blase { max-width: min(80%, 32rem); background: var(--bg); border-radius: 14px 14px 14px 4px; padding: 0.5rem 0.75rem; font-size: 0.95rem; line-height: 1.4; }
+.nachricht--team .nachricht-blase { background: #eef2ff; }
+.nachricht--meine .nachricht-blase { background: var(--primary-light); border-radius: 14px 14px 4px 14px; }
+.nachricht--neu .nachricht-blase { box-shadow: 0 0 0 2px var(--warning); }
+.nachricht--entfernt .nachricht-blase { color: var(--text-lighter); }
+.nachricht-von { font-size: 0.75rem; font-weight: 600; color: var(--text-light); margin-bottom: 0.1rem; }
+.nachricht-text { overflow-wrap: anywhere; }
+.nachricht-fuss { font-size: 0.68rem; color: var(--text-lighter); margin-top: 0.2rem; text-align: right; }
+.nachricht-weg { background: none; border: none; font: inherit; color: var(--text-lighter); text-decoration: underline; cursor: pointer; margin-left: 0.4rem; padding: 0; }
+.faden-eingabe { display: flex; gap: 0.5rem; align-items: flex-end; border-top: 1px solid var(--border); padding-top: 0.75rem; margin-top: 0.5rem; }
+.faden-eingabe textarea { flex: 1; min-width: 0; resize: vertical; }
+.faden-eingabe .btn { min-height: 2.75rem; }
+
+/* --- Aushänge --- */
+.bulletin-card--krankheit { border-left: 4px solid var(--abs-krank-fg); }
+.bulletin-title .marke { margin-left: 0.35rem; }
+.aushang-bitte { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.75rem; padding: 0.7rem 0.85rem; border-radius: 8px; background: var(--warning-light); font-size: 0.9rem; color: #92400e; }
+.aushang-bestaetigt { margin-top: 0.6rem; font-size: 0.88rem; color: #15803d; font-weight: 600; }
+.aushang-stand { margin-top: 0.7rem; padding-top: 0.6rem; border-top: 1px dashed var(--border); font-size: 0.82rem; color: var(--text-light); display: grid; gap: 0.3rem; }
+.aushang-balken { height: 6px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.aushang-balken span { display: block; height: 100%; background: var(--warning); border-radius: 3px; }
+.aushang-stand--alle .aushang-balken span { background: var(--success); }
+.aushang-offen summary { cursor: pointer; color: var(--primary-hover); }
+
+/* --- Stundennachweis --- */
+.nw-wahl { display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; margin-bottom: 0.5rem; }
+.nw-wahl select { max-width: 16rem; }
+.nw-wahl .monat-wahl { margin-bottom: 0; }
+.nw-summen { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 0.5rem; margin-bottom: 0.9rem; }
+.nw-summen div { background: var(--bg); border-radius: 10px; padding: 0.6rem; display: flex; flex-direction: column; align-items: center; }
+.nw-summen strong { font-size: 1.35rem; }
+.nw-summen span { font-size: 0.75rem; color: var(--text-light); text-align: center; }
+.nw-tabelle { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.nw-tabelle th { text-align: left; font-size: 0.75rem; color: var(--text-light); padding: 0.35rem 0.5rem; border-bottom: 2px solid var(--border); white-space: nowrap; }
+.nw-tabelle td { padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.nw-tabelle td:last-child { white-space: normal; color: var(--text-light); }
+.nw-zahl { text-align: right !important; font-weight: 600; }
+.nw-fehlt td { color: var(--danger) !important; }
+.nw-heute td { background: var(--primary-light); }
+
+/* --- Kontakte und Papierkorb --- */
+.kontakt-karte { display: flex; gap: 0.8rem; padding: 0.75rem 0; border-top: 1px solid var(--border); }
+.kontakt-karte:first-of-type { border-top: none; }
+.kontakt-text { flex: 1; min-width: 0; display: grid; gap: 0.2rem; }
+.kontakt-rolle { font-size: 0.85rem; color: var(--text-light); }
+.kontakt-info { font-size: 0.9rem; }
+.kontakt-wege { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; font-size: 0.9rem; align-items: center; }
+.kontakt-wege a { color: var(--primary-hover); text-decoration: none; }
+.pk-zeile { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; padding: 0.65rem 0; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.pk-zeile:first-of-type { border-top: none; }
+.pk-zusatz { color: var(--text-light); font-size: 0.87rem; }
+.pk-meta { font-size: 0.75rem; color: var(--text-lighter); }
+.pk-knoepfe { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.doc-frei { color: #b45309; font-weight: 600; }
+
+/* --- Schmale Bildschirme --- */
+@media (max-width: 640px) {
+  .seiten-kopf h2 { font-size: 1.2rem; }
+  .steck-zeile { grid-template-columns: 1fr; gap: 0.1rem; }
+  .familie-spalten { grid-template-columns: 1fr; }
+  .kontakt-zeile { grid-template-columns: 1fr 1fr; }
+  .kontakt-zeile .wahl { grid-row: auto; }
+  .kontakt-zeile > button { grid-row: auto; grid-column: auto; justify-self: end; }
+  .start-kacheln { grid-template-columns: repeat(2, 1fr); }
+  .heute-zeile { flex-wrap: wrap; }
+  .heute-rechts { width: 100%; justify-content: flex-end; }
+  .heute-knopf { flex: 1; }
+  /* Das Monatsblatt wird zum Überblick: nur Tageszahl und Farbstriche — gelesen wird in der Liste darunter */
+  .kal-zelle { min-height: 2.9rem; align-items: center; }
+  .kal-nr { align-self: center; }
+  .kal-eintrag { width: 100%; height: 5px; padding: 0; font-size: 0; border-left-width: 0; border-radius: 3px; background: var(--primary); }
+  .kal-eintrag--geschlossen { background: var(--danger); }
+  .kal-eintrag--ausflug { background: #16a34a; }
+  .kal-eintrag--fest { background: #db2777; }
+  .kal-eintrag--elternabend { background: #7c3aed; }
+  .kal-eintrag--feiertag { background: #a855f7; }
+  .kal-eintrag--geburtstag { background: #f59e0b; }
+  .kal-ausfall { margin-left: 0; width: 100%; }
+  .faden-verlauf { max-height: calc(100vh - 19rem); }
+  .nachricht-blase { max-width: 88%; }
+  .form-dialog-fuss { flex-direction: column-reverse; align-items: stretch; }
+  .form-dialog-haupt, .form-dialog-zusatz { margin-left: 0; }
+  .form-dialog-haupt .btn, .form-dialog-zusatz .btn { flex: 1; }
+}
+@media print {
+  .seiten-kopf-knoepfe, .monat-wahl button, .nw-wahl select { display: none !important; }
+}

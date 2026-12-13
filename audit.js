@@ -1,6 +1,7 @@
-// Revisionssicherheit (GoBD) + Audit-Log Helfer.
-// recordEntryHistory: schreibt ein unveraenderliches Vorher-Abbild eines Zeiteintrags.
-// logAudit: protokolliert sicherheits-/betriebsrelevante Ereignisse.
+// Protokoll (Audit-Log): wer hat wann was getan.
+// logAudit schreibt sicherheits- und betriebsrelevante Ereignisse in audit_logs — nur der Admin liest sie.
+// Grundsatz für die Aufrufer: Ins Protokoll gehört, DASS etwas geschah und an wem — keine Passwörter,
+// keine Gesundheitsangaben, keine Nachrichtentexte, keine Telefonnummern.
 
 // Zeitstempel "YYYY-MM-DD HH:MM:SS" in Europe/Berlin (beruecksichtigt Sommer-/Winterzeit).
 // SQLites strftime('now') liefert UTC — daher erzeugen wir die Zeit explizit in JS.
@@ -8,51 +9,6 @@
 const { berlinJetzt } = require('./zeit');
 function berlinNow() {
   return berlinJetzt();
-}
-
-// Felder, die im Snapshot eines Eintrags festgehalten werden (Vorher-Zustand).
-const ENTRY_SNAPSHOT_FIELDS = [
-  'id', 'user_id', 'date', 'time_from', 'time_to', 'break_minutes', 'net_hours',
-  'address', 'client', 'project_id', 'project_text', 'description', 'personal_note',
-  'has_regie', 'regie_user_id', 'created_at', 'updated_at',
-];
-
-// Schreibt ein Vorher-Abbild in entry_history (append-only).
-// oldEntry: die komplette Eintragszeile VOR der Aenderung.
-// action: 'update' | 'delete'
-function recordEntryHistory(db, oldEntry, action, changedBy, reason) {
-  if (!oldEntry) return;
-  const snap = {};
-  for (const f of ENTRY_SNAPSHOT_FIELDS) snap[f] = oldEntry[f];
-  try {
-    db.prepare(
-      'INSERT INTO entry_history (entry_id, action, changed_by, changed_at, reason, snapshot) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(oldEntry.id, action, changedBy || null, berlinNow(), reason || '', JSON.stringify(snap));
-  } catch (e) {
-    // Audit darf den eigentlichen Vorgang nie blockieren — nur loggen.
-    console.error('entry_history konnte nicht geschrieben werden:', e.message);
-  }
-}
-
-// Felder, die im Snapshot einer Abwesenheit festgehalten werden (Vorher-Zustand).
-const ABSENCE_SNAPSHOT_FIELDS = [
-  'id', 'user_id', 'type', 'date_from', 'date_to', 'status', 'comment',
-  'processed_by', 'processed_at', 'notified_at', 'created_by',
-  'proposed_date_from', 'proposed_date_to', 'ma_needs_ack', 'created_at', 'updated_at',
-];
-
-// Schreibt ein Vorher-Abbild einer Abwesenheit in absence_history (append-only).
-function recordAbsenceHistory(db, oldAbsence, action, changedBy, reason) {
-  if (!oldAbsence) return;
-  const snap = {};
-  for (const f of ABSENCE_SNAPSHOT_FIELDS) snap[f] = oldAbsence[f];
-  try {
-    db.prepare(
-      'INSERT INTO absence_history (absence_id, action, changed_by, changed_at, reason, snapshot) VALUES (?, ?, ?, ?, ?, ?)'
-    ).run(oldAbsence.id, action, changedBy || null, berlinNow(), reason || '', JSON.stringify(snap));
-  } catch (e) {
-    console.error('absence_history konnte nicht geschrieben werden:', e.message);
-  }
 }
 
 // Protokolliert ein Ereignis in audit_logs.
@@ -81,4 +37,4 @@ function logAudit(db, opts) {
   }
 }
 
-module.exports = { recordEntryHistory, recordAbsenceHistory, logAudit, auditName, AUDIT_NAME_MAX, berlinNow, ENTRY_SNAPSHOT_FIELDS, ABSENCE_SNAPSHOT_FIELDS };
+module.exports = { logAudit, auditName, AUDIT_NAME_MAX, berlinNow };

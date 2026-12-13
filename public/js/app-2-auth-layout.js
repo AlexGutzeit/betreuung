@@ -3,8 +3,8 @@ function renderLogin() {
   $app().innerHTML = `
     <div class="login-container">
       <div class="login-card">
-        <h1>Arbeitsdoku</h1>
-        <p class="subtitle">Melden Sie sich an</p>
+        <h1>${esc(APP_NAME)}</h1>
+        <p class="subtitle">Bitte melde dich an</p>
         ${S.anmeldeHinweis ? `<div class="login-hinweis" role="status">${esc(S.anmeldeHinweis)}</div>` : ''}
         <div class="error-msg" id="login-error"></div>
         <form id="login-form">
@@ -30,7 +30,7 @@ function renderLoginCode(zwischenToken, geraetMerkbar) {
   $app().innerHTML = `
     <div class="login-container">
       <div class="login-card">
-        <h1>Arbeitsdoku</h1>
+        <h1>${esc(APP_NAME)}</h1>
         <p class="subtitle">Code aus deiner Authenticator-App</p>
         <div class="error-msg" id="login-error"></div>
         <form id="code-form">
@@ -93,13 +93,13 @@ function anmeldungAbschliessen(data) {
   S.anmeldeHinweis = null;
   // Aus einer Meldung gekommen (abgemeldet angetippt)? Dann dorthin — die Meldung ist das, was man wollte
   const ausMeldung = S._nachAnmeldung; S._nachAnmeldung = null;
-  navigate(ausMeldung || ziel || '/welcome');
+  navigate(ausMeldung || ziel || '/start');
+  S.betrieb = null;   // gehört zum Konto: Eltern bekommen weniger als das Team
   initSSE();
   loadBadges();
   syncPushSubscription();
   refreshUser();   // holt auch den Zwei-Faktor-Zustand
   avatarStandLaden().then(() => avatareLaden(document));
-  kollegenLaden();
 }
 
 // Dezente Impressum/Datenschutz-Links — nur zeigen, was hinterlegt ist (white-label: frischer Deploy bleibt sauber).
@@ -126,7 +126,7 @@ async function loadLegalFlags() {
 // Rechtsseite (Impressum/Datenschutz). Funktioniert eingeloggt UND ausgeloggt (Impressumspflicht).
 async function renderLegal(kind) {
   const title = kind === 'datenschutz' ? 'Datenschutzerklärung' : 'Impressum';
-  const back = (S.token && S.user) ? `<a href="#${S._lastRoute || '/welcome'}">← Zurück</a>` : '<a href="#/login">← Zurück zur Anmeldung</a>';
+  const back = (S.token && S.user) ? `<a href="#${S._lastRoute || '/start'}">← Zurück</a>` : '<a href="#/login">← Zurück zur Anmeldung</a>';
   // Erst der Rahmen mit Kreisel, dann der Text. Ohne Anmeldung gibt es kein .main — deshalb
   // zielt die Fehleranzeige auf den Textblock selbst.
   const card = `<div class="legal-page"><h1>${esc(title)}</h1><div class="legal-body" id="legal-body"><div class="loading"><div class="spinner"></div></div></div><p class="legal-back">${back}</p></div>`;
@@ -175,7 +175,7 @@ function _abmeldeHinweis(grund, gesichert) {
       + (gesichert ? ' Deine nicht gespeicherten Eingaben sind gesichert und werden dir danach wieder angeboten.' : '');
   }
   if (grund === 'SITZUNG_BEENDET') return 'Diese Anmeldung wurde auf allen Geräten beendet. Bitte melde dich neu an.';
-  if (grund === 'KONTO_AUSGESTELLT') return 'Dieses Konto ist ausgestellt. Bitte wende dich an die Verwaltung.';
+  if (grund === 'KONTO_AUSGESTELLT') return 'Dieses Konto ist ausgestellt oder ruht. Bitte wende dich an die Leitung.';
   if (grund === 'KONTO_GELOESCHT') return 'Dieses Konto gibt es nicht mehr.';
   return 'Bitte melde dich neu an.';
 }
@@ -217,6 +217,8 @@ async function logout(manual, grund) {
   }
   S.token = null;
   S.user = null;
+  S.betrieb = null;
+  S._ziel = null;
   localStorage.removeItem('token');
   localStorage.removeItem('user');
   localStorage.removeItem('zwei_faktor');
@@ -279,71 +281,38 @@ function _editorBusy(...areaSelectors) {
   return false;
 }
 
+// Was eine Live-Meldung des Servers auf welcher Seite auslöst: Art → [Adresse(n), Zeichner].
+// Die Meldung selbst trägt keine Daten, nur die Art („es hat sich etwas an den Terminen getan") — die Seite
+// holt sich frisch, was SIE sehen darf. Eine Adresse mit „/" am Ende gilt auch für alles darunter.
+const LIVE = {
+  bulletin: [['/bulletin', () => renderBulletin()], ['/start', () => renderStart()]],
+  'bulletin-gelesen': [['/bulletin', () => { if (istTeam()) renderBulletin(); }]],
+  termine: [['/kalender', () => renderKalender()], ['/start', () => renderStart()], ['/heute/', () => renderHeute(getRoute().split('/')[2])]],
+  abwesenheit: [['/abwesenheit', () => renderAbwesenheit()], ['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
+  tag: [['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
+  tagesnotiz: [['/tagesnotizen', () => renderTagesnotizen()], ['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
+  vorrat: [['/vorrat', () => renderVorrat()], ['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
+  nachrichten: [['/nachrichten', () => renderNachrichten()]],
+  'nachrichten-gelesen': [['/nachrichten', () => renderNachrichten()]],
+  familien: [['/familien', () => renderFamilien()], ['/kinder', () => renderKinder()], ['/team', () => renderTeam()], ['/heute/', () => renderHeute(getRoute().split('/')[2])]],
+};
+const _routePasst = (route, adresse) => adresse.endsWith('/') ? (route === adresse.slice(0, -1) || route.startsWith(adresse)) : route === adresse;
+
 function _sseOnMessage(e) {
   let p; try { p = JSON.parse(e.data); } catch (_) { return; }
-  // Bestellungs-Badge immer aktualisieren (live-Zähler, auch eigene Aktionen)
-  if (p.type === 'orders') loadBadges();
-  // Meldungen: der Zähler läuft auf JEDER Seite mit (neue Meldung, Stand gesetzt …)
-  if (p.type === 'meldungen') loadBadges();
-  // Auszahlungen: der Zaehler an „Mein Konto" muss auf JEDER Route mitlaufen — er haengt an einer
-  // Entscheidung, die der Mitarbeiter treffen soll, nicht an einer Ansicht.
-  if (p.type === 'payouts') loadBadges();
-  if (p.type === 'payouts' && getRoute() === '/users') renderUsers(true);
+  // Die Zähler laufen auf JEDER Seite mit — auch bei eigenen Aktionen (ein zweites Gerät, ein zweiter Tab)
+  if (p.type !== 'notes-anwesend') loadBadges();
   if (p.originTab === S.tabId) return;
   const route = getRoute();
-  if (p.type === 'orders'   && route === '/orders' && !_editorBusy('#order-form-area'))   renderOrders();
-  // Meldungen: offene Dialoge (Melden, Detail, Themen) liegen ÜBER der Seite — die Liste dahinter darf nicht
-  // neu gezeichnet werden, solange einer offen ist (sonst verlöre der Dialog seine Grundlage).
-  if (p.type === 'meldungen' && route === '/meldungen' && !document.querySelector('.modal-overlay') && !_editorBusy()) renderMeldungen();
-  // Notizen: leise auffrischen statt neu aufbauen — seit den Live-Notizen kommen diese Meldungen
-  // im Sekundentakt (jemand tippt, jemand öffnet). Ein offenes „Neue Notiz"-Formular bleibt stehen.
-  if ((p.type === 'notes' || p.type === 'notes-anwesend') && route === '/notes' && !_editorBusy('#note-form-area')) notizenAuffrischen();
-  if (p.type === 'bulletin' && route === '/bulletin')                            renderBulletin();
-  if (p.type === 'planning' && route === '/planning' && !_editorBusy())          renderPlanningContent();
-  if (p.type === 'tools'    && route === '/tools' && !_editorBusy('.tool-checkout-form[style*="block"]')) renderTools();
-  // Das Projekt-Formular liegt INNERHALB der Hauptfläche (kein Overlay) und hat keine eigene Route — ohne
-  // den Selektor würde es beim Speichern eines Kollegen weggerissen, sobald man gerade nicht tippt.
-  if (p.type === 'projects' && route === '/projects' && !_editorBusy('#pf2-save')) renderProjects();
-  // Zeitnachweis-Formular mit Projekt-Bereich: NUR die Zwischenziele nachziehen — das Formular selbst
-  // bleibt stehen, sonst wäre das gerade Getippte weg (20.10.2026)
-  if (p.type === 'projects' && document.getElementById('ef-projekt-bereich')) efProjektZieleAuffrischen();
-
-  // ── Produktverzeichnis live (Alex, 09.09.2026) ────────────────────────────────────────────
-  //
-  // Der Server sendet bei JEDER Aenderung am Verzeichnis ein Signal — bisher hoerte niemand
-  // darauf. Wer am PC bestellte, waehrend ein Kollege im Lager ein Produkt einlernte, fand es
-  // erst nach einem Neuladen.
-  //
-  // ZWEI SEHR VERSCHIEDENE FAELLE, deshalb zwei Behandlungen:
-  //
-  //  1. BESTELLUNGEN — hier wird nur die Gerätekopie des Katalogs still nachgezogen. Kein
-  //     Neuaufbau: Die Vorschlagsliste liest bei jedem Tastendruck aus S.produktKatalog, das
-  //     neue Produkt ist also sofort auffindbar, ohne dass jemandem das Formular unter den
-  //     Fingern weggerissen wird.
-  //
-  //  2. VERZEICHNIS-PFLEGE — hier wird NICHT neu aufgebaut, sondern ein Hinweis eingeblendet.
-  //     Die Seite besteht fast nur aus Eingabefeldern; ein Neuaufbau vernichtete angefangene
-  //     Arbeit. Wer soweit ist, drueckt selbst auf „Neu laden". (Dieselbe Lehre wie beim
-  //     SSE-Formularschutz, nur ist hier praktisch ALLES ein Formular.)
-  if (p.type === 'produkte') {
-    if (typeof katalogAuffrischen === 'function' && S.produktKatalog) katalogAuffrischen();
-    if (route === '/produkte' && typeof produktverzeichnisHinweis === 'function') produktverzeichnisHinweis();
-  }
-  if (p.type === 'entries') {
-    if (route === '/statistics')                       renderStatistics();
-    else if (route === '/' || route === '/dashboard')  renderDashboardContent();  // #1: Dashboard-Zeitliste live
-  }
-  if ((p.type === 'planning' || p.type === 'bulletin') && route === '/welcome')  renderWelcome();
-  if (p.type === 'payouts' && route === '/konto') kontoAuszahlungKarte();
-  if (p.type === 'bulletin'  && route !== '/bulletin')  loadBadges();
-  if (p.type === 'notes'     && route !== '/notes')     loadBadges();
-  if (p.type === 'absences') {
-    loadBadges();  // immer, damit Nav-Badge auf jeder Route live aktualisiert wird
-    if (route.startsWith('/absences'))       renderAbsences();
-    else if (route === '/' || route === '/dashboard')  renderDashboardContent(); // /dashboard fehlte hier
-    else if (route === '/welcome')           renderWelcome();
-    else if (route === '/planning')          renderPlanningContent();
-    else if (route === '/statistics')        renderStatistics();
+  // Ein offener Nachrichten-Faden wird nur ERGÄNZT, nie neu aufgebaut — sonst wäre die halb getippte Antwort weg
+  if ((p.type === 'nachrichten' || p.type === 'nachrichten-gelesen') && /^\/nachrichten\/\d+$/.test(route)) { fadenAuffrischen(); return; }
+  // Notizen: leise auffrischen statt neu aufbauen — bei Live-Notizen kommen diese Meldungen im Sekundentakt
+  if ((p.type === 'notes' || p.type === 'notes-anwesend') && route === '/notes' && !_editorBusy('#note-form-area')) { notizenAuffrischen(); return; }
+  // Tippt jemand gerade oder ist ein Dialog offen, bleibt die Seite stehen: Ein Neuaufbau risse das halb
+  // ausgefüllte Formular weg. Die Änderung der anderen sieht man beim nächsten eigenen Schritt.
+  if (document.querySelector('.modal-overlay') || _editorBusy()) return;
+  for (const [adresse, zeichnen] of (LIVE[p.type] || [])) {
+    if (_routePasst(route, adresse)) { try { zeichnen(); } catch (err) { console.error(err); } return; }
   }
 }
 
@@ -376,10 +345,6 @@ async function connectSSE() {
     // dann auf einem Stand stehen, den es nicht mehr gibt, bis jemand die Seite neu laedt. Nach jedem
     // Verbindungsaufbau also den echten Stand nachziehen.
     loadBadges();
-    // DASSELBE gilt fuer das Produktverzeichnis: Waehrend der Verbindungspause verpasste
-    // „produkte"-Signale sind weg. Wer im Lager aus dem Funkloch kommt, haette sonst eine
-    // Produktliste von vorhin — und faende ein eben eingelerntes Produkt nicht.
-    if (typeof katalogAuffrischen === 'function' && S.produktKatalog) katalogAuffrischen();
   };
   es.onmessage = _sseOnMessage;
   es.onerror = () => {                  // getrennt / Ticket abgelaufen / Server-Force-Close → frisch verbinden
@@ -403,19 +368,57 @@ function stopSSE() {
 }
 
 // --- Layout ---
-function layout(content, activeNav) {
-  const showUsers = canManageUsers();
-  const showProjects = true; // Auftrags-Board für alle sichtbar (Verwaltung bleibt rollengated)
-  const showSettings = canSeeSettings();
-  const showAudit = isAdmin();
-  const showNewEntry = canCreateEntries();
-  // #/pdf heisst „Abrechnung" und gibt es nur noch fuer Chef/Admin/Buchhalter — dort steht neben
-  // dem PDF auch Lohn-CSV und der Abrechnungs-Abschluss. Fuer den Mitarbeiter war die Seite nur
-  // der Download SEINER eigenen Zeiten; das ist eine persoenliche Sache und sitzt seit dem
-  // 23.08.2026 als Karte auf „Mein Konto" (Alex). Der alte Menuepunkt „PDF-Nachweis" entfaellt
-  // damit, die Adresse #/pdf leitet fuer Mitarbeiter auf #/konto um (Lesezeichen bleiben heil).
-  const abrechnungsSicht = canViewAll();
+// Das Menü: Eltern und Team bekommen verschiedene Punkte. Was hier NICHT steht, ist damit nur versteckt —
+// gesperrt wird auf dem Server (rechte.js).
+//   [Adresse, Kennung für „aktiv", Symbol, Beschriftung, Zähler (oder ''), sichtbar?]
+function menuePunkte() {
+  const team = istTeam(), eltern = istEltern();
+  return [
+    ['/start', 'start', '&#127968;', 'Start', '', true],
+    ['/heute', 'heute', '&#9728;&#65039;', 'Heute', '', team],
+    ['/kalender', 'kalender', '&#128197;', 'Kalender', '', true],
+    ['/bulletin', 'bulletin', '&#128204;', 'Aushänge', 'bulletin', true],
+    ['/nachrichten', 'nachrichten', '&#128172;', 'Nachrichten', 'nachrichten', true],
+    ['/abwesenheit', 'abwesenheit', '&#129298;', eltern ? 'Krank / Urlaub melden' : 'Krank / Urlaub', 'abwesenheit', true],
+    ['/vorrat', 'vorrat', '&#129530;', eltern ? 'Bitte mitbringen' : 'Vorrat', 'vorrat', true],
+    ['/tagesnotizen', 'tagesnotizen', '&#128211;', 'Tagesnotizen', 'tagesnotiz', true],
+    ['/kinder', 'kinder', '&#128118;', eltern ? 'Mein Kind' : 'Kinder', '', true],
+    ['/nachweis', 'nachweis', '&#9201;&#65039;', 'Stundennachweis', '', true],
+    ['/notes', 'notes', '&#128221;', 'Notizen', 'notes', team],
+    ['/documents', 'documents', '&#128193;', 'Dokumente', '', true],
+    ['/kontakte', 'kontakte', '&#129309;', 'Kontakte', '', true],
+    null,   // Trennlinie: darunter Verwaltung und Persönliches
+    ['/familien', 'familien', '&#128106;', 'Familien', '', team],
+    ['/team', 'team', '&#128101;', 'Team', '', istLeitung()],
+    ['/konto', 'konto', '&#128100;', 'Mein Konto', '', true],
+    ['/settings', 'settings', '&#9881;&#65039;', 'Einstellungen', '', canSeeSettings()],
+    ['/audit', 'audit', '&#128220;', 'Protokoll', '', isAdmin()],
+    ['/papierkorb', 'papierkorb', '&#128465;&#65039;', 'Papierkorb', '', istLeitung()],
+  ];
+}
 
+// Der Plus-Knopf unten rechts: auf welcher Seite er was anlegt (und für wen es ihn gibt)
+function plusKnopf(activeNav) {
+  // Nur wo die Seite keinen eigenen Knopf im Kopf hat (die anderen Seiten tragen ihr „Neu …" oben)
+  const knopf = {
+    kalender: [darfTermine(), 'Neuer Termin'],
+    bulletin: [darfAushang(), 'Neuer Aushang'],
+    notes: [istTeam(), 'Neue Notiz'],
+  }[activeNav];
+  return (knopf && knopf[0]) ? `<button class="fab" id="fab-new" title="${knopf[1]}" aria-label="${knopf[1]}">+</button>` : '';
+}
+
+function layout(content, activeNav) {
+  const punkt = (p) => {
+    if (!p) return '<div class="sidebar-divider"></div>';
+    const [adresse, kennung, symbol, text, zaehler, sichtbar] = p;
+    if (!sichtbar) return '';
+    const n = zaehler ? (S.badges[zaehler] || 0) : 0;
+    return `<a href="#${adresse}" class="${activeNav === kennung ? 'active' : ''}">
+          <span class="icon">${symbol}</span> ${text}
+          ${zaehler ? `<span class="nav-badge" id="nav-badge-${zaehler}"${n ? '' : ' style="display:none"'}>${n || ''}</span>` : ''}
+        </a>`;
+  };
   return `
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
     <div class="sidebar" id="sidebar" role="navigation" aria-label="Hauptmenü">
@@ -424,86 +427,12 @@ function layout(content, activeNav) {
           <h2>${esc(S.user.name)}</h2>
           <span class="role-badge">${roleName(S.user.role)}</span>
         </div>
-        <!-- Profilbild rechts neben Name und Rolle, führt wie oben in der Kopfzeile nach „Mein Konto"
-             (Alex, 05.10.2026). Ohne Bild verschwindet der ganze Link (CSS :has), damit kein
-             unsichtbarer Tab-Stopp übrig bleibt. -->
+        <!-- Profilbild rechts neben Name und Rolle, führt wie oben in der Kopfzeile nach „Mein Konto".
+             Ohne Bild verschwindet der ganze Link (CSS :has), damit kein unsichtbarer Tab-Stopp übrig bleibt. -->
         <a href="#/konto" class="sidebar-konto" id="menue-avatar" title="Mein Konto" aria-label="Mein Konto öffnen">${avatarHtml(S.user, 44)}</a>
       </div>
       <nav aria-label="Bereiche">
-        <a href="#/welcome" class="${activeNav === 'welcome' ? 'active' : ''}">
-          <span class="icon">&#127968;</span> Willkommen
-        </a>
-        <a href="#/" class="${activeNav === 'dashboard' ? 'active' : ''}">
-          <span class="icon">&#128202;</span> Zeitnachweis
-        </a>
-        ${showUsers ? `<a href="#/users" class="${activeNav === 'users' ? 'active' : ''}">
-          <span class="icon">&#128101;</span> Mitarbeiter
-          <span class="nav-badge" id="nav-badge-mitarbeiter"${S.badges.mitarbeiter ? '' : ' style="display:none"'}>${S.badges.mitarbeiter || ''}</span>
-        </a>` : ''}
-        ${showProjects ? `<a href="#/projects" class="${activeNav === 'projects' ? 'active' : ''}">
-          <span class="icon">&#128193;</span> Projekte
-        </a>` : ''}
-        <a href="#/planning" class="${activeNav === 'planning' ? 'active' : ''}">
-          <span class="icon">&#128197;</span> Planung
-        </a>
-        <a href="#/bulletin" class="${activeNav === 'bulletin' ? 'active' : ''}">
-          <span class="icon">&#128204;</span> Schwarzes Brett
-          <span class="nav-badge" id="nav-badge-bulletin"${S.badges.bulletin ? '' : ' style="display:none"'}>${S.badges.bulletin || ''}</span>
-        </a>
-        <a href="#/tools" class="${activeNav === 'tools' ? 'active' : ''}">
-          <span class="icon">&#128295;</span> Werkzeugliste
-        </a>
-        <a href="#/orders" class="${activeNav === 'orders' ? 'active' : ''}">
-          <span class="icon">&#128722;</span> Bestellungen
-          ${darfBestellen() ? `<span class="nav-badge" id="nav-badge-orders"${S.badges.orders ? '' : ' style="display:none"'}>${S.badges.orders || ''}</span>` : ''}
-        </a>
-        <a href="#/meldungen" class="${activeNav === 'meldungen' ? 'active' : ''}">
-          <span class="icon">&#128227;</span> Meldungen
-          <span class="nav-badge" id="nav-badge-meldungen"${S.badges.meldungen ? '' : ' style="display:none"'}>${S.badges.meldungen || ''}</span>
-        </a>
-        ${darfProduktePflegen() ? `<a href="#/produkte" class="${activeNav === 'produkte' ? 'active' : ''}">
-          <span class="icon">&#128230;</span> Produktverzeichnis
-        </a>` : ''}
-        <a href="#/notes" class="${activeNav === 'notes' ? 'active' : ''}">
-          <span class="icon">&#128221;</span> Notizen
-          <span class="nav-badge" id="nav-badge-notes"${S.badges.notes ? '' : ' style="display:none"'}>${S.badges.notes || ''}</span>
-        </a>
-        <a href="#/documents" class="${activeNav === 'documents' ? 'active' : ''}">
-          <span class="icon">&#128193;</span> Dokumente
-        </a>
-        <a href="#/absences" class="${activeNav === 'absences' ? 'active' : ''}">
-          <span class="icon">&#128197;</span> Abwesenheit
-          <span class="nav-badge" id="nav-badge-absences"${S.badges.absences ? '' : ' style="display:none"'}>${S.badges.absences || ''}</span>
-        </a>
-        <a href="#/statistics" class="${activeNav === 'statistics' ? 'active' : ''}">
-          <span class="icon">&#128200;</span> Statistik
-        </a>
-        ${kollegenMenueHtml(activeNav)}
-        <div class="sidebar-divider"></div>
-        <a href="#/konto" class="${activeNav === 'konto' ? 'active' : ''}">
-          <span class="icon">&#128100;</span> Mein Konto
-          <span class="nav-badge" id="nav-badge-konto"${S.badges.konto ? '' : ' style="display:none"'}>${S.badges.konto || ''}</span>
-        </a>
-        ${abrechnungsSicht ? `<a href="#/pdf" class="${activeNav === 'pdf' ? 'active' : ''}">
-          <span class="icon">&#129534;</span> Abrechnung
-        </a>` : ''}
-        ${showSettings ? `<a href="#/settings" class="${activeNav === 'settings' ? 'active' : ''}">
-          <span class="icon">&#9881;</span> Einstellungen
-        </a>` : ''}
-        ${showAudit ? `<a href="#/audit" class="${activeNav === 'audit' ? 'active' : ''}">
-          <span class="icon">&#128220;</span> Audit-Log
-        </a>` : ''}
-        <div class="nav-group${(activeNav === 'deleted-entries' || activeNav === 'deleted-absences' || activeNav === 'deleted-projects' || activeNav === 'deleted-users') ? ' open' : ''}" id="nav-papierkorb">
-          <div class="nav-group-label" id="nav-papierkorb-label" role="button" tabindex="0" aria-controls="nav-papierkorb"
-               aria-expanded="${(activeNav === 'deleted-entries' || activeNav === 'deleted-absences' || activeNav === 'deleted-projects' || activeNav === 'deleted-users') ? 'true' : 'false'}">
-            <span class="icon">&#128465;</span> Papierkorb
-            <span class="nav-caret">&#9656;</span>
-          </div>
-          <a href="#/deleted-entries" class="nav-subitem ${activeNav === 'deleted-entries' ? 'active' : ''}">Einträge</a>
-          <a href="#/deleted-absences" class="nav-subitem ${activeNav === 'deleted-absences' ? 'active' : ''}">Abwesenheiten</a>
-          ${isChefOrAdmin() ? `<a href="#/deleted-projects" class="nav-subitem ${activeNav === 'deleted-projects' ? 'active' : ''}">Projekte</a>` : ''}
-          ${showUsers ? `<a href="#/deleted-users" class="nav-subitem ${activeNav === 'deleted-users' ? 'active' : ''}">Mitarbeiter</a>` : ''}
-        </div>
+        ${menuePunkte().map(punkt).join('')}
         ${(S.hasLegal.impressum || S.hasLegal.datenschutz) ? `<div class="sidebar-divider"></div>
         ${S.hasLegal.impressum ? `<a href="#/impressum" class="${activeNav === 'impressum' ? 'active' : ''}">
           <span class="icon">&#167;</span> Impressum
@@ -515,11 +444,10 @@ function layout(content, activeNav) {
     </div>
     <div class="header" role="banner">
       <button class="menu-btn" id="menu-btn" aria-label="Menü öffnen" aria-controls="sidebar" aria-expanded="false">&#9776;</button>
-      <span class="title">Arbeitsdoku</span>
+      <span class="title">${esc(APP_NAME)}</span>
       <div class="user-info">
-        <!-- Bild und Name fuehren nach „Mein Konto" — dort erwartet man sie (Alex, 23.08.2026).
-             Der Menuepunkt bleibt daneben bestehen; beide Wege sind gewollt. Als <a>, damit
-             Tastatur und Screenreader ihn ohne Zutun finden. -->
+        <!-- Bild und Name führen nach „Mein Konto" — dort erwartet man sie. Der Menüpunkt bleibt daneben
+             bestehen; beide Wege sind gewollt. Als <a>, damit Tastatur und Screenreader ihn finden. -->
         <a href="#/konto" class="konto-link" title="Mein Konto" aria-label="Mein Konto öffnen">
           <span id="kopf-avatar">${avatarHtml(S.user, 28)}</span>
           <span class="user-name">${esc(S.user.name)}</span>
@@ -528,19 +456,12 @@ function layout(content, activeNav) {
       </div>
     </div>
     <div class="main" role="main" id="hauptbereich">${content}</div>
-    ${activeNav === 'planning' ? (canEditPlanning() ? '<button class="fab" id="fab-new" title="Neue Planung">+</button>' : '')
-    : activeNav === 'projects' ? (isChefOrAdmin() ? '<button class="fab" id="fab-new" title="Neues Projekt">+</button>' : '')
-    : activeNav === 'bulletin' ? (canEditBulletin() ? '<button class="fab" id="fab-new" title="Neuer Eintrag">+</button>' : '')
-    : activeNav === 'notes' ? '<button class="fab" id="fab-new" title="Neue Notiz">+</button>'
-    : activeNav === 'absences' ? '<button class="fab" id="fab-new" title="Neue Abwesenheit">+</button>'
-    : activeNav === 'dashboard' ? (showNewEntry ? '<button class="fab" id="fab-new" title="Neuer Eintrag">+</button>' : '')
-    : ''}
+    ${plusKnopf(activeNav)}
   `;
 }
 
-// Menue-Gruppen (Papierkorb, Kollegen) per Tippen, Klick oder Enter/Leertaste auf- und zuklappen — an jedem
-// Geraet gleich. Kein Aufklappen per Hover mehr (siehe style.css, .nav-group). Eigene Funktion, weil die
-// Kollegen-Gruppe nach dem Laden der Liste ausgetauscht und neu gebunden wird (app-11-kollegen.js).
+// Menü-Gruppen per Tippen, Klick oder Enter/Leertaste auf- und zuklappen — an jedem Gerät gleich.
+// Kein Aufklappen per Hover (siehe style.css, .nav-group).
 function navGruppeBinden(label) {
   if (!label) return;
   const umschalten = () => {
@@ -596,12 +517,9 @@ function bindLayout() {
   if (logoutBtn) logoutBtn.addEventListener('click', () => logout(true));
   if (fab) fab.addEventListener('click', () => {
     const route = getRoute();
-    if (route === '/planning') navigate('/planning/new');
-    else if (route === '/projects') renderProjectForm(null);
+    if (route === '/kalender') terminFormular(null).then(ok => { if (ok) renderKalender(); });
     else if (route === '/bulletin') navigate('/bulletin/new');
     else if (route === '/notes') showNoteForm();
-    else if (route === '/absences') showAbsenceForm(null, 'krank', null, null, null);
-    else navigate('/entry/new');
   });
 }
 

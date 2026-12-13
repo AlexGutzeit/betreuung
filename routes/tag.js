@@ -50,7 +50,7 @@ function tagesUebersicht(db, datum) {
     return {
       id: k.id, name: b.kindName(k), vorname: k.vorname, familie_id: k.familie_id,
       geburtstag: !!(k.geburtsdatum && k.geburtsdatum.slice(5) === datum.slice(5)),
-      alter: b.alterAm(k.geburtsdatum, datum),
+      alter: b.alterAm(k.geburtsdatum, datum), alter_text: b.alterText(k.geburtsdatum, datum),
       allergien: k.allergien || '', hinweise: k.hinweise || '',
       gebucht: frei ? null : b.gebuchtAm(k, datum),
       abwesend: w ? { id: w.id, art: w.art, kommentar: w.kommentar || '', von: w.von, bis: w.bis, gesehen: !!w.gesehen_am } : null,

@@ -2,7 +2,7 @@
 <html lang="de">
 <head>
   <meta charset="UTF-8">
-  <!-- Zoom bewusst NICHT gesperrt: auf der Baustelle (Sonne, Lesebrille, Handschuhe) muss man aufziehen koennen. -->
+  <!-- Zoom bewusst NICHT gesperrt: Wer eine Lesebrille braucht, muss aufziehen können. -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="{{themeColor}}">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -15,7 +15,8 @@
   <meta name="msapplication-TileImage" content="{{iconBase}}/icon-144x144.png">
   <meta name="msapplication-TileColor" content="{{themeColor}}">
   <title>{{appName}}</title>
-  <link rel="stylesheet" href="/css/style.css?v=463">
+  <link rel="stylesheet" href="/css/style.css?v=1">
+  <link rel="stylesheet" href="/css/betreuung.css?v=1">
   <style>:root {
     --primary: {{themeColor}};
     --primary-hover: color-mix(in srgb, {{themeColor}} 78%, black);
@@ -25,35 +26,39 @@
 </head>
 <body>
   <div id="app"></div>
-  <!-- Download-Baustein (R18): gemeinsam mit der Gästeseite, deshalb eine eigene Datei -->
-  <script src="/js/datei-laden.js?v=463"></script>
-  <script src="/js/app-1-core.js?v=463"></script>
-  <!-- ArbZG/JArbSchG als eigene Datei: dieselben Regeln fuer das Eintragsformular UND die
-       Uebersichten. Muss nach app-1-core stehen (nutzt calcActualHours). -->
-  <script src="/js/arbeitszeitrecht.js?v=463"></script>
-  <!-- Abwesenheitskalender als eigene Datei (wie arbeitszeitrecht.js): Matrix Mitarbeiter x
-       Tage, Monat und Jahr aus derselben Funktion. Braucht app-1-core (esc, Tooltip). -->
-  <script src="/js/abwesenheitskalender.js?v=463"></script>
-  <script src="/js/app-2-auth-layout.js?v=463"></script>
-  <script src="/js/app-3-dashboard.js?v=463"></script>
-  <script src="/js/app-4-planning-tools.js?v=463"></script>
-  <script src="/js/app-5-team.js?v=463"></script>
-  <script src="/js/sicherung-krypto.js?v=463"></script>
-  <script src="/js/app-6-admin.js?v=463"></script>
-  <script src="/js/app-7-stats-pdf.js?v=463"></script>
-  <script src="/js/scanner.js?v=463"></script>
-  <!-- Notizen: Vorschau und gemeinsame Bearbeitung (Schreibfeld selbst kommt erst beim Öffnen). -->
-  <script src="/js/zeichnung.js?v=463"></script>
-  <script src="/js/notiz-zeichnen.js?v=463"></script>
-  <script src="/js/notiz-sitzung.js?v=463"></script>
-  <script src="/js/app-8-comm-init.js?v=463"></script>
-  <!-- Verzeichnis-Pflege (Produkte, Kategorien, Grosshaendler). Eigene Datei, weil sie nur
-       von wenigen ueberhaupt geoeffnet wird und app-8 sonst weiter aufliefe. -->
-  <script src="/js/app-9-produkte.js?v=463"></script>
-  <!-- Meldungen (Themen, Probleme melden, History). Eigene Datei wie app-9. -->
-  <script src="/js/app-10-meldungen.js?v=463"></script>
-  <!-- Kollegen (Verzeichnis, Personenseite, „Für die Kollegen" auf Mein Konto). -->
-  <script src="/js/app-11-kollegen.js?v=463"></script>
-  <script src="/js/sw-register.js?v=463"></script>
+  <!-- Download-Baustein: gemeinsam mit der Gästeseite, deshalb eine eigene Datei -->
+  <script src="/js/datei-laden.js?v=1"></script>
+  <!-- Kern: Zustand, Server-Aufrufe, Dialoge, Seitenwahl -->
+  <script src="/js/app-1-core.js?v=1"></script>
+  <!-- Kalendertage, Kinder-Kreise, Formular-Dialog — für alle Seiten der Betreuung -->
+  <script src="/js/bausteine.js?v=1"></script>
+  <!-- Anmeldung, Live-Kanal, Menü -->
+  <script src="/js/app-2-auth-layout.js?v=1"></script>
+  <script src="/js/wetter.js?v=1"></script>
+  <script src="/js/push.js?v=1"></script>
+  <!-- Mein Konto -->
+  <script src="/js/konto.js?v=1"></script>
+  <script src="/js/sicherung-krypto.js?v=1"></script>
+  <!-- Einstellungen, Protokoll, Dokumente -->
+  <script src="/js/app-6-admin.js?v=1"></script>
+  <!-- Die Seiten der Betreuung -->
+  <script src="/js/seite-start.js?v=1"></script>
+  <script src="/js/seite-heute.js?v=1"></script>
+  <script src="/js/seite-kalender.js?v=1"></script>
+  <script src="/js/seite-abwesenheit.js?v=1"></script>
+  <script src="/js/seite-vorrat.js?v=1"></script>
+  <script src="/js/seite-kinder.js?v=1"></script>
+  <script src="/js/seite-familien.js?v=1"></script>
+  <script src="/js/seite-nachrichten.js?v=1"></script>
+  <script src="/js/seite-aushang.js?v=1"></script>
+  <script src="/js/seite-nachweis.js?v=1"></script>
+  <!-- Notizen (nur Team): Vorschau und gemeinsame Bearbeitung; das Schreibfeld selbst kommt erst beim Öffnen -->
+  <script src="/js/zeichnung.js?v=1"></script>
+  <script src="/js/notiz-zeichnen.js?v=1"></script>
+  <script src="/js/notiz-sitzung.js?v=1"></script>
+  <script src="/js/seite-notizen.js?v=1"></script>
+  <!-- Start der App — MUSS die letzte Seiten-Datei bleiben -->
+  <script src="/js/app-9-start.js?v=1"></script>
+  <script src="/js/sw-register.js?v=1"></script>
 </body>
 </html>

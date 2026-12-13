@@ -110,30 +110,21 @@ function notizHtml(deltaJson, klartext) {
 
 // ─── Seite „Notiz geöffnet" ─────────────────────────────────────────────────────────────────
 
-// opts.projektId: die Projektnotiz eines Projekts (28.09.2026) — Öffnen legt sie beim ersten Mal an
-async function renderNotizEditor(id, opts = {}) {
-  const projektId = opts.projektId ? Number(opts.projektId) : null;
+async function renderNotizEditor(id) {
   id = Number(id);
-  $app().innerHTML = layout('<div class="loading"><div class="spinner"></div></div>', projektId ? 'projects' : 'notes');
+  $app().innerHTML = layout('<div class="loading"><div class="spinner"></div></div>', 'notes');
   bindLayout();
   const fab = document.getElementById('fab-new'); if (fab) fab.remove();   // „+" gehört zur Übersicht
 
   const geladen = await seiteLaden(async () => {
-    const [ok, pData, pn] = await Promise.all([notizEditorLaden(), api('GET', '/api/projects'),
-      projektId ? api('POST', `/api/projects/${projektId}/notiz`) : null]);
+    const ok = await notizEditorLaden();
     if (!ok) throw new Error('Das Schreibfeld konnte nicht geladen werden. Sobald wieder Empfang da ist, noch einmal versuchen.');
-    return pData ? { pData, pn } : null;
-  }, () => renderNotizEditor(id, opts));
+    return { ok };
+  }, () => renderNotizEditor(id));
   if (!geladen) return;
-  if (geladen.pData) S.projects = geladen.pData.projects;
-  if (projektId) {
-    if (!geladen.pn || !geladen.pn.notiz) return;
-    id = geladen.pn.notiz.id;
-  }
   const mainEl = document.querySelector('.main');
   if (!mainEl) return;
 
-  const projOpts = (S.projects || []).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
   mainEl.innerHTML = `
     <div class="card notiz-editor">
       <div class="notiz-editor-kopf">
@@ -146,19 +137,12 @@ async function renderNotizEditor(id, opts = {}) {
       <label class="sr-only" for="notiz-titel">Titel</label>
       <input type="text" id="notiz-titel" class="form-control notiz-titel" placeholder="Titel" autocomplete="off" disabled>
       <button type="button" class="notiz-erinnerung-zeile" id="notiz-erinnerung-zeile" hidden></button>
-      ${projektId ? `<p class="notiz-projekt-hinweis">&#128221; Projektnotiz — lesen alle, schreiben Chef, Admin und die Zugeteilten</p>` : `<details class="notiz-projekt" id="notiz-projekt">
-        <summary id="notiz-projekt-zeile">Projekt: –</summary>
-        <div class="notiz-projekt-felder">
-          <select id="notiz-projekt-wahl" class="form-control"><option value="">-- Kein Projekt --</option>${projOpts}</select>
-          <input type="text" id="notiz-projekt-text" class="form-control" placeholder="Projekt (Freitext), z.B. Baustelle XY">
-        </div>
-      </details>`}
       ${notizFeldHtml()}
     </div>`;
   notizNamenSchalterBinden(mainEl.querySelector('.notiz-editor'));
 
   if (_notizSitzung) _notizSitzung.beenden();
-  _notizSitzung = notizSitzungStarten(id, notizWegeApp(id, projektId));
+  _notizSitzung = notizSitzungStarten(id, notizWegeApp(id));
   notizErinnerungZeileLaden(id);
 }
 
@@ -387,22 +371,13 @@ const NOTIZ_MENUE_DATEI = [
 
 // ─── Die Wege einer Sitzung ─────────────────────────────────────────────────────────────────
 //
-// Dieselbe Sitzung läuft in der App (Mitarbeiter) und auf der Gästeseite (gast.js, Etappe C). Alles,
-// was zwischen beiden verschieden ist — Adressen, Anmeldung, wohin es nach einem Rauswurf geht —,
-// steckt in diesem Objekt. Hier die Wege der App; gast.js baut seine eigenen.
-//
-// `eingebettet` (Alex, 20.10.2026): die Projektnotiz steckt IN einer anderen Seite — dem Zeitnachweis-
-// Formular. Dann gibt es kein „← Fertig", und ein Rauswurf darf nicht die Seite verlassen (das Formular
-// mit der halb erfassten Zeit bliebe sonst auf der Strecke): `entfernen(text)` ersetzt nur den
-// Notizteil durch einen Hinweis, `neuAufbauen()` startet ihn neu. `seite` ist die Route des Formulars.
-function notizWegeApp(id, projektId = null, eingebettet = null) {
-  const seite = eingebettet ? eingebettet.seite : (projektId ? `/projects/${projektId}/notiz` : '/notes/' + id);
+// Dieselbe Sitzung läuft in der App (Team) und auf der Gästeseite (gast.js). Alles, was zwischen beiden
+// verschieden ist — Adressen, Anmeldung, Rauswurf, Menü —, steckt in diesem „Weg".
+function notizWegeApp(id) {
+  const seite = '/notes/' + id;
   const aufSeite = () => getRoute() === seite;
-  // Zurück: aus der Übersicht bzw. vom Board gekommen → dorthin zurück (Scrollstelle bleibt)
-  const zurueck = () => (eingebettet ? eingebettet.entfernen('Die Projektnotiz ist nicht mehr erreichbar.')
-    : projektId
-    ? ((_notizListeZurueck && _notizListeZurueck.ausBoard && history.length > 1) ? history.back() : navigate('/projects'))
-    : notizZurueckZurListe());
+  // Zurück: aus der Übersicht gekommen → dorthin zurück (Scrollstelle bleibt)
+  const zurueck = () => notizZurueckZurListe();
   return {
     speicherKey: 'notiz-live:' + id,
     ticket: async () => { const t = await api('GET', '/api/events/ticket'); return t && t.ticket; },
@@ -410,15 +385,14 @@ function notizWegeApp(id, projektId = null, eingebettet = null) {
     senden: (art, daten) => api('POST', `/api/notes/${id}/live/${art}`, daten),
     // Letzter Versuch beim Verlassen (fetch mit keepalive, ohne api()): Adresse und Anmeldung
     zumSchluss: () => (S.token ? { url: `/api/notes/${id}/live/aenderung`, token: S.token } : null),
-    // Projektnotiz: der Titel ist der Projektname (ändern nur beim Projekt)
-    kopfSpeichern: projektId ? undefined : (daten) => api('PUT', `/api/notes/${id}`, daten),
+    kopfSpeichern: (daten) => api('PUT', `/api/notes/${id}`, daten),
     herunterladen: (format) => notizHerunterladen(id, format),
     menue: (zugriff) => [
       ...NOTIZ_MENUE_DATEI,
       { value: 'kopie', label: '📋  Stand als eigene Notiz' },
       { value: 'erinnern', label: '🔔  Erinnern' },
-      // Gäste: eigene Notiz → die Eigentümerin; Projektnotiz → Chef und Admin
-      ...((projektId ? ['leitung', 'admin'].includes(S.user && S.user.role) : zugriff === 'owner') ? [{ value: 'gaeste', label: '🔗  Gäste verwalten' }] : []),
+      // Gäste lädt die Eigentümerin der Notiz ein
+      ...(zugriff === 'owner' ? [{ value: 'gaeste', label: '🔗  Gäste verwalten' }] : []),
     ],
     menueExtra: (wahl) => {
       if (wahl === 'kopie') { notizKopieAnlegen(id); return true; }
@@ -427,10 +401,9 @@ function notizWegeApp(id, projektId = null, eingebettet = null) {
     },
     gaeste: () => notizGaesteDialog({ id, title: (document.getElementById('notiz-titel') || {}).value || '' }),
     // Nach einer Abweisung (Leserecht, zu groß, beschädigt) die Notiz neu öffnen
-    neuOeffnen: () => { if (aufSeite()) { if (eingebettet) eingebettet.neuAufbauen(); else renderNotizEditor(id, projektId ? { projektId } : {}); } },
+    neuOeffnen: () => { if (aufSeite()) renderNotizEditor(id); },
     raus: (grund) => {
       toast(grund === 'geloescht' ? 'Diese Notiz wurde gelöscht.'
-        : grund === 'projekt-geloescht' ? 'Das Projekt wurde gelöscht — seine Notiz liegt mit im Papierkorb.'
         : grund === 'freigabe-entzogen' ? 'Die Freigabe dieser Notiz wurde dir entzogen.'
         : grund === 'zurueckgespielt' ? 'Eine Sicherung wurde zurückgespielt. Bitte öffne die Notiz neu.'
         : 'Du bist nicht mehr angemeldet.', 'error');
@@ -439,15 +412,6 @@ function notizWegeApp(id, projektId = null, eingebettet = null) {
     // Strom kam nie an: Gibt es die Notiz noch, und darf ich hinein? (EventSource verrät den Grund nicht.)
     // true = ja/unklar (später noch einmal), false = nein (dann ist `weg` schon erledigt)
     nochDa: async () => {
-      if (projektId) {
-        try { await api('GET', `/api/projects/${projektId}/notiz`); return true; }
-        catch (e) {
-          if (e.verbindung) throw e;
-          toast('Dieses Projekt gibt es nicht mehr — seine Notiz ist nicht mehr erreichbar.', 'error');
-          if (aufSeite()) zurueck();
-          return false;
-        }
-      }
       const l = await api('GET', '/api/notes');
       if (l && !(l.notes || []).some(n => n.id === id)) {
         toast('Diese Notiz gibt es nicht mehr, oder sie ist nicht mehr für dich freigegeben.', 'error');
@@ -679,21 +643,16 @@ function notizSitzungStarten(id, weg = notizWegeApp(id)) {
     const leiste = $('notiz-leiste'); if (leiste) leiste.hidden = lesen;
     const hinweis = $('notiz-nur-lesen'); if (hinweis) hinweis.hidden = !lesen;
     const titel = $('notiz-titel'); if (titel) titel.disabled = lesen || !weg.kopfSpeichern;   // Gäste: Titel fest
-    for (const x of ['notiz-projekt-wahl', 'notiz-projekt-text']) { const f = $(x); if (f) f.disabled = lesen; }
     s.zeichnen.zugriffGeaendert();
     if (ansage && vorher && vorher !== z) toast(lesen ? 'Du kannst diese Notiz jetzt nur noch lesen.' : 'Du kannst diese Notiz jetzt auch bearbeiten.', 'info');
     statusNachWarteschlange();
   }
 
-  // Titel und Projekt: normale Felder, gespeichert kurz nach dem Tippen (der Text selbst läuft live).
+  // Der Titel: ein normales Feld, gespeichert kurz nach dem Tippen (der Text selbst läuft live).
   function kopfZeigen(k, erzwingen) {
     if (!k) return;
     const t = $('notiz-titel');
     if (t && (erzwingen || document.activeElement !== t)) t.value = k.title || '';
-    const wahl = $('notiz-projekt-wahl'), frei = $('notiz-projekt-text');
-    if (wahl && document.activeElement !== wahl) wahl.value = k.project_id ? String(k.project_id) : '';
-    if (frei && document.activeElement !== frei) { frei.value = k.project_id ? '' : (k.project_text || ''); frei.disabled = !!k.project_id || s.zugriff === 'read'; }
-    const zeile = $('notiz-projekt-zeile'); if (zeile) zeile.textContent = 'Projekt: ' + (k.project_text || '–');
   }
   function kopfSpeichernBald() {
     clearTimeout(s.timer.titel);
@@ -702,23 +661,15 @@ function notizSitzungStarten(id, weg = notizWegeApp(id)) {
   async function kopfSpeichern() {
     const titel = ($('notiz-titel') || {}).value || '';
     if (!titel.trim()) { status('Titel fehlt', 'fehler'); return; }
-    const wahl = ($('notiz-projekt-wahl') || {}).value || '';
-    const frei = ($('notiz-projekt-text') || {}).value || '';
     if (!weg.kopfSpeichern) return;   // Gäste ändern den Titel nicht
     try {
-      const r = await weg.kopfSpeichern({ title: titel.trim(), project_id: wahl ? Number(wahl) : null,
-        project_text: wahl ? '' : frei.trim(), verbindung: s.verbindung });
+      const r = await weg.kopfSpeichern({ title: titel.trim(), verbindung: s.verbindung });
       if (r && r.note) kopfZeigen(r.note);
       statusNachWarteschlange();
     } catch (e) { toast(e.message, 'error'); }
   }
   const tEl = $('notiz-titel');
   if (tEl) { tEl.addEventListener('input', kopfSpeichernBald); tEl.addEventListener('blur', () => { if (s.timer.titel) { clearTimeout(s.timer.titel); kopfSpeichern(); } }); }
-  const wEl = $('notiz-projekt-wahl'), fEl = $('notiz-projekt-text');
-  if (wEl) wEl.addEventListener('change', () => { if (fEl) { if (wEl.value) fEl.value = ''; fEl.disabled = !!wEl.value; } kopfSpeichern(); });
-  if (fEl) fEl.addEventListener('input', kopfSpeichernBald);
-  // Auswahl mit Suche — nur in der App; die Gaesteseite kennt den Baustein nicht (und hat kein Projektfeld)
-  if (wEl && typeof projektAuswahl === 'function') projektAuswahl(wEl, fEl);
 
   // ─── Verbindung ───────────────────────────────────────────────────────────────────────────
   async function verbinden() {

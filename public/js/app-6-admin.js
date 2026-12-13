@@ -11,11 +11,16 @@ const TWOFA_TEXT = {
   monatlich: 'monatlich',
 };
 const TWOFA_ROLLE_TEXT = {
-  admin: 'Administrator', chef: 'Chef', buchhalter: 'Buchhalter', mitarbeiter: 'Mitarbeiter',
+  admin: 'Administrator', leitung: 'Leitung', betreuer: 'Betreuer/in', eltern: 'Eltern',
 };
 
+// Spiegel von feiertage.js (LAENDER) — dort steht, welche Feiertage wo gelten.
+const BUNDESLAENDER = { BW: 'Baden-Württemberg', BY: 'Bayern', BE: 'Berlin', BB: 'Brandenburg', HB: 'Bremen', HH: 'Hamburg', HE: 'Hessen',
+  MV: 'Mecklenburg-Vorpommern', NI: 'Niedersachsen', NW: 'Nordrhein-Westfalen', RP: 'Rheinland-Pfalz', SL: 'Saarland', SN: 'Sachsen',
+  ST: 'Sachsen-Anhalt', SH: 'Schleswig-Holstein', TH: 'Thüringen' };
+
 async function renderSettings() {
-  if (!canSeeSettings()) { navigate('/'); return; }
+  if (!canSeeSettings()) { navigate('/start'); return; }
 
   $app().innerHTML = layout('<div class="loading"><div class="spinner"></div></div>', 'settings');
   bindLayout();
@@ -33,7 +38,7 @@ async function renderSettings() {
   if (!geladen) return;
   S.settings = geladen.settings;
 
-  // Empfaengerliste der Sicherungen: sehen duerfen Chef und Admin, aendern nur Admin.
+  // Empfängerliste der Sicherungen: sehen dürfen Leitung und Admin, ändern nur der Admin.
   const istAdmin = S.user && S.user.role === 'admin';
 
   // Dokumenten-Speicher (nur Admin)
@@ -60,61 +65,72 @@ async function renderSettings() {
   mainEl.innerHTML = `
     <div style="max-width:600px;margin:0 auto;">
       <div class="card">
-        <h2 style="margin-bottom:1rem;">Firmen-Einstellungen</h2>
+        <h2 style="margin-bottom:1rem;">Einrichtung</h2>
         <form id="settings-form">
           <div class="form-group">
-            <label>Firmenname</label>
-            <input type="text" class="form-control" id="s-company" value="${esc(S.settings.company_name || '')}">
+            <label for="s-company">Name der Einrichtung</label>
+            <input type="text" class="form-control" id="s-company" value="${esc(S.settings.company_name || '')}" placeholder="z. B. Kindertagespflege Sonnenschein">
           </div>
           <div class="form-group">
-            <label>Straße + Hausnummer</label>
+            <label for="s-street">Straße + Hausnummer</label>
             <input type="text" class="form-control" id="s-street" value="${esc(S.settings.company_street || '')}" placeholder="Musterstraße 1">
           </div>
           <div class="form-row" style="grid-template-columns:120px 1fr;">
             <div class="form-group">
-              <label>PLZ</label>
+              <label for="s-zip">PLZ</label>
               <input type="text" class="form-control" id="s-zip" value="${esc(S.settings.company_zip || '')}" placeholder="10115">
             </div>
             <div class="form-group">
-              <label>Ort</label>
+              <label for="s-city">Ort</label>
               <input type="text" class="form-control" id="s-city" value="${esc(S.settings.company_city || '')}" placeholder="Berlin">
             </div>
           </div>
+          <p class="push-hint" style="margin-bottom:0.9rem;">Name und Anschrift stehen im Kopf des Stundennachweises. Der Ort
+            bestimmt außerdem das Wetter auf der Startseite.</p>
           <hr style="margin:1.25rem 0;border:none;border-top:1px solid var(--border);">
-          <h3 style="font-size:1.05rem;margin-bottom:0.35rem;">Arbeitszeiten</h3>
-          <p class="push-hint" style="margin-bottom:0.9rem;">
-            Gilt als Vorbelegung für die Planung und für den ersten Zeiteintrag eines Tages.
-            Bei einzelnen Mitarbeitern lässt sich ein abweichender Arbeitsbeginn hinterlegen —
-            wer dort nichts stehen hat, folgt diesen Werten. <strong>Bereits erfasste Zeiten und die
-            Soll-Stunden bleiben unberührt.</strong>
-          </p>
-          <p class="push-hint" style="margin-bottom:0.9rem;">
-            Die Pause ist eine <strong>Untergrenze</strong>: Wird ein Tag lang, schlägt der
-            Zeitnachweis von sich aus mehr vor — nach Arbeitszeitgesetz, bei unter 18-Jährigen nach
-            Jugendarbeitsschutzgesetz. Maßgeblich ist das <strong>Geburtsdatum</strong> beim
-            Mitarbeiter; fehlt es, wird vorsichtshalber „unter 18" angenommen. Keine Rechtsberatung —
-            Tarifverträge können abweichen.
-          </p>
-          <div class="form-row" style="grid-template-columns:1fr 1fr 1fr;">
+          <h3 style="font-size:1.05rem;margin-bottom:0.35rem;">Betreuung</h3>
+          <div class="form-row" style="grid-template-columns:1fr 1fr;">
             <div class="form-group">
-              <label>Arbeitsbeginn</label>
-              <input type="time" class="form-control" id="s-work-start" value="${esc(S.settings.work_start_default || '07:00')}">
+              <label for="s-betreuung-von">Übliche Betreuungszeit von</label>
+              <input type="time" class="form-control" id="s-betreuung-von" value="${esc(S.settings.betreuung_von || '07:30')}">
             </div>
             <div class="form-group">
-              <label>Arbeitszeit pro Tag (h)</label>
-              <input type="text" inputmode="decimal" class="form-control" id="s-work-hours" value="${esc(numDe(S.settings.work_hours_per_day || 8))}" placeholder="8">
-            </div>
-            <div class="form-group">
-              <label>Pause pro Tag (min)</label>
-              <input type="text" inputmode="numeric" class="form-control" id="s-break" value="${esc(S.settings.break_minutes_default || 30)}" placeholder="30">
+              <label for="s-betreuung-bis">bis</label>
+              <input type="time" class="form-control" id="s-betreuung-bis" value="${esc(S.settings.betreuung_bis || '15:00')}">
             </div>
           </div>
-          <p class="push-hint" id="s-zeit-vorschau" style="margin-bottom:1rem;"></p>
+          <p class="push-hint" style="margin-bottom:0.9rem;">Nur eine Vorbelegung, wenn du für ein Kind die gebuchten Zeiten
+            einträgst — bereits Eingetragenes ändert sich dadurch nicht.</p>
+          <div class="form-row" style="grid-template-columns:1fr 1fr;">
+            <div class="form-group">
+              <label for="s-erinnerung">Erinnerung am Vorabend um</label>
+              <input type="time" class="form-control" id="s-erinnerung" value="${esc(S.settings.erinnerung_uhrzeit || '18:00')}">
+            </div>
+            <div class="form-group">
+              <label for="s-bundesland">Feiertage nach Bundesland</label>
+              <select class="form-control" id="s-bundesland">
+                <option value="">nur bundesweite Feiertage</option>
+                ${Object.entries(BUNDESLAENDER).map(([k, name]) => `<option value="${k}"${S.settings.bundesland === k ? ' selected' : ''}>${esc(name)}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+          <p class="push-hint" style="margin-bottom:0.9rem;">Am Abend vor einem Termin bekommen alle, die ihn sehen, eine
+            Erinnerung — mit dem, was mitzubringen ist. Feiertage stehen im Kalender; an ihnen wird niemand erwartet.</p>
+          <div class="form-group">
+            <label for="s-einwilligungen">Einwilligungen im Steckbrief (eine je Zeile)</label>
+            <textarea class="form-control" id="s-einwilligungen" rows="5">${esc(S.settings.einwilligungen_liste || '')}</textarea>
+            <div class="push-hint">Aus dieser Liste hakst du im Steckbrief eines Kindes an, was die Eltern erlaubt haben.
+              Streichst du hier eine Zeile, bleibt sie bei den Kindern stehen, die sie schon haben.</div>
+          </div>
+          <div class="form-group">
+            <label for="s-vorrat">Schnellauswahl „Bitte mitbringen" (eine je Zeile)</label>
+            <textarea class="form-control" id="s-vorrat" rows="5">${esc(S.settings.vorrat_vorschlaege || '')}</textarea>
+          </div>
           <button type="submit" class="btn btn-primary">Speichern</button>
         </form>
         <hr style="margin:1.5rem 0;border:none;border-top:1px solid var(--border);">
         <div class="form-group">
-          <label>Firmenlogo (PNG/JPG)</label>
+          <label>Logo der Einrichtung (PNG/JPG)</label>
           ${S.settings.company_logo ? `
             <div style="margin-bottom:0.75rem;">
               <img src="${S.settings.company_logo}" style="max-height:60px;border-radius:4px;" alt="Logo">
@@ -130,13 +146,13 @@ async function renderSettings() {
         <h2 style="margin-bottom:1rem;">Zwei-Faktor-Anmeldung</h2>
         <div class="warning-box" style="margin-bottom:1rem;">
           Wer noch keinen Authenticator eingerichtet hat, wird beim nächsten Aufruf auf
-          <strong>Mein Konto</strong> geführt und kommt vorher nicht weiter — auch mitten in der
-          Arbeit. Sag den Betroffenen also vorher Bescheid.
+          <strong>Mein Konto</strong> geführt und kommt vorher nicht weiter. Sag den Betroffenen also vorher
+          Bescheid — gerade den Eltern.
         </div>
         <p style="margin:0 0 0.75rem;color:var(--text-light)">Die Stufe je Rolle ist das <strong>Minimum</strong>: Wer will,
           stellt sich auf <strong>Mein Konto</strong> strenger ein — milder geht nicht.</p>
         <form id="twofa-form">
-          ${['admin', 'leitung', 'buchhalter', 'betreuer'].map(rolle => `
+          ${['admin', 'leitung', 'betreuer', 'eltern'].map(rolle => `
           <div class="form-group">
             <label>${TWOFA_ROLLE_TEXT[rolle]}${rolle === 'admin' && !isAdmin() ? ' (nur ein Administrator kann das ändern)' : ''}</label>
             <select class="form-control" id="s-twofa-${rolle}"${rolle === 'admin' && !isAdmin() ? ' disabled' : ''}>
@@ -149,9 +165,9 @@ async function renderSettings() {
 
       <div class="card">
         <h2 style="margin-bottom:1rem;">Gäste in Notizen</h2>
-        <p style="margin:0 0 0.75rem;color:var(--text-light)">Wer eine Notiz besitzt, kann Leute von außerhalb der Firma einladen —
-          mit eigenem Link, eigenem Passwort und Lesen oder Schreiben. Gäste sehen nur diese eine Notiz und
-          von den Mitarbeitern nur den Vornamen.</p>
+        <p style="margin:0 0 0.75rem;color:var(--text-light)">Notizen gehören dem Team. Wer eine besitzt, kann Leute von außerhalb
+          einladen — mit eigenem Link, eigenem Passwort und Lesen oder Schreiben. Gäste sehen nur diese eine Notiz und
+          vom Team nur den Vornamen.</p>
         <label class="gaeste-schalter" for="s-notiz-gaeste">
           <input type="checkbox" id="s-notiz-gaeste" ${S.settings.notiz_gaeste !== 'aus' ? 'checked' : ''}> Gäste in Notizen erlauben</label>
         <p style="margin:0.5rem 0 0;font-size:0.85rem;color:var(--text-light)">Ausschalten wirft alle Gäste sofort hinaus. Die
@@ -185,11 +201,11 @@ async function renderSettings() {
         <form id="brand-form">
           <div class="form-group">
             <label>App-Name (Browser-Titel + PWA)</label>
-            <input type="text" class="form-control" id="b-app-name" maxlength="60" value="${esc(S.settings.app_name || '')}" placeholder="Arbeitsdoku">
+            <input type="text" class="form-control" id="b-app-name" maxlength="60" value="${esc(S.settings.app_name || '')}" placeholder="Betreuung">
           </div>
           <div class="form-group">
             <label>Short-Name (max. 12 Zeichen, für Homescreen-Icon)</label>
-            <input type="text" class="form-control" id="b-app-short" maxlength="12" value="${esc(S.settings.app_short_name || '')}" placeholder="Arbeitsdoku">
+            <input type="text" class="form-control" id="b-app-short" maxlength="12" value="${esc(S.settings.app_short_name || '')}" placeholder="Betreuung">
           </div>
           ${colorPickerHtml('b-theme', 'Theme-Farbe', S.settings.theme_color || '#5DB635')}
           ${colorPickerHtml('b-bg', 'Hintergrund (PWA-Splash)', S.settings.background_color || '#ffffff')}
@@ -311,7 +327,7 @@ async function renderSettings() {
         <div id="empf-form" style="display:none;margin-top:.8rem;padding:.9rem;border:1px solid var(--border);border-radius:8px">
           <div class="form-group" style="margin-bottom:.6rem">
             <label for="empf-name">Name</label>
-            <input type="text" class="form-control" id="empf-name" maxlength="40" placeholder="z. B. Chefin, Zweitrechner, Steuerbüro">
+            <input type="text" class="form-control" id="empf-name" maxlength="40" placeholder="z. B. Leitung, Zweitrechner">
           </div>
           <div class="form-group" style="margin-bottom:.6rem">
             <label for="empf-key">Öffentlicher Schlüssel</label>
@@ -389,45 +405,23 @@ openssl ec -in privat.pem -pubout -outform der | base64 | tr -d '\n' &gt; oeffen
       </div>
     </div>`;
 
-  // Vorschau, damit sofort sichtbar ist, was die drei Werte zusammen bedeuten.
-  function zeitVorschau() {
-    const el = document.getElementById('s-zeit-vorschau');
-    if (!el) return;
-    const von = document.getElementById('s-work-start').value;
-    const std = numFromField('s-work-hours', null, 0.25, 24);
-    const pause = numFromField('s-break', null, 0, 480);
-    if (!von || std === null || pause === null) { el.textContent = ''; return; }
-    const [h, m] = von.split(':').map(Number);
-    const ende = h * 60 + m + Math.round(std * 60) + Math.round(pause);
-    const g = ((ende % 1440) + 1440) % 1440;
-    el.textContent = `Ergibt in der Planung: ${von} – ${String(Math.floor(g / 60)).padStart(2, '0')}:${String(g % 60).padStart(2, '0')} mit ${Math.round(pause)} min Pause.`;
-  }
-  ['s-work-start', 's-work-hours', 's-break'].forEach(id => {
-    document.getElementById(id)?.addEventListener('input', zeitVorschau);
-  });
-  zeitVorschau();
-
   // Settings form
   document.getElementById('settings-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     try {
-      // Zahlenfelder: Komma erlauben und ungueltige Eingabe MELDEN statt still als 0 zu speichern
-      // (dieselbe Regel wie bei den Soll-Stunden).
-      const std = numFromField('s-work-hours', null, 0.25, 24);
-      if (std === null) { toast('Arbeitszeit pro Tag: bitte eine Zahl zwischen 0,25 und 24 eingeben', 'error'); return; }
-      const pause = numFromField('s-break', null, 0, 480);
-      if (pause === null) { toast('Pause pro Tag: bitte ganze Minuten zwischen 0 und 480 eingeben', 'error'); return; }
       await api('PUT', '/api/settings', {
         company_name: document.getElementById('s-company').value,
         company_street: document.getElementById('s-street').value,
         company_zip: document.getElementById('s-zip').value,
         company_city: document.getElementById('s-city').value,
-        work_start_default: document.getElementById('s-work-start').value,
-        work_hours_per_day: String(std),
-        break_minutes_default: String(Math.round(pause)),
+        betreuung_von: document.getElementById('s-betreuung-von').value,
+        betreuung_bis: document.getElementById('s-betreuung-bis').value,
+        erinnerung_uhrzeit: document.getElementById('s-erinnerung').value,
+        bundesland: document.getElementById('s-bundesland').value,
+        einwilligungen_liste: document.getElementById('s-einwilligungen').value,
+        vorrat_vorschlaege: document.getElementById('s-vorrat').value,
       });
-      S.arbeitszeit = null;   // gemerkte Vorgaben verwerfen, sonst gilt in dieser Sitzung der alte Stand
-      zeitVorschau();
+      S.betrieb = null;   // gemerkte Werte verwerfen, sonst gilt in dieser Sitzung der alte Stand
       toast('Einstellungen gespeichert', 'success');
     } catch (err) { toast(err.message, 'error'); }
   });
@@ -436,10 +430,10 @@ openssl ec -in privat.pem -pubout -outform der | base64 | tr -d '\n' &gt; oeffen
   document.getElementById('twofa-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const werte = {};
-    for (const rolle of ['admin', 'leitung', 'buchhalter', 'betreuer']) {
+    for (const rolle of ['admin', 'leitung', 'betreuer', 'eltern']) {
       const feld = document.getElementById('s-twofa-' + rolle);
       // Ein deaktiviertes Feld gar nicht erst mitschicken — sonst antwortet der Server mit 403,
-      // obwohl der Chef den Wert nur nicht anfassen wollte.
+      // obwohl die Leitung den Wert nur nicht anfassen wollte.
       if (feld && !feld.disabled) werte['twofa_' + rolle] = feld.value;
     }
     // Wer gerade eine Rolle scharf schaltet, soll wissen, was das ausloest.
@@ -501,7 +495,7 @@ openssl ec -in privat.pem -pubout -outform der | base64 | tr -d '\n' &gt; oeffen
     } catch (err) { e.target.checked = !an; toast(err.message, 'error'); }
   });
 
-  // Rechtstexte (Chef + Admin) speichern
+  // Rechtstexte (Leitung + Admin) speichern
   document.getElementById('legal-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const imp = document.getElementById('s-legal-impressum').value;
@@ -694,7 +688,7 @@ openssl ec -in privat.pem -pubout -outform der | base64 | tr -d '\n' &gt; oeffen
           : e.fest
             ? 'aus der Server-Konfiguration — hier nicht änderbar'
             : (e.geprueft_am ? `geprüft am ${esc(e.geprueft_am)}` : 'noch nicht geprüft');
-        // „prüfen" darf auch der Chef: Es beweist nur, dass jemand seinen eigenen Schlüssel hat,
+        // „prüfen" darf auch die Leitung: Es beweist nur, dass jemand seinen eigenen Schlüssel hat,
         // und ändert nichts daran, wer lesen darf. Hinzufügen, Umbenennen und Entfernen nicht.
         const knoepfe = e.fest ? '' : `
           <button class="btn btn-outline btn-sm empf-pruefen" data-id="${e.id}" data-name="${esc(e.name)}">prüfen</button>
@@ -884,14 +878,71 @@ openssl ec -in privat.pem -pubout -outform der | base64 | tr -d '\n' &gt; oeffen
   });
 }
 
-// --- Audit-Log (nur Admin) ---
+// --- Protokoll (Audit-Log, nur Admin) ---
 const AUDIT_LABELS = {
-  login_success: 'Login erfolgreich',
-  login_failed: 'Login fehlgeschlagen',
-  login_gebremst: 'Login gebremst (viele Fehlversuche auf ein Konto)',
-  logout: 'Abmeldung (manuell)',
-  session_expired: 'Sitzung abgelaufen (Timeout)',
-  settings_update: 'Einstellungen geändert',
+  // Anmeldung und Sitzung
+  login_success: 'Anmeldung erfolgreich',
+  login_failed: 'Anmeldung fehlgeschlagen',
+  login_gebremst: 'Anmeldung gebremst (viele Fehlversuche auf ein Konto)',
+  login_2fa_noetig: 'Anmeldung: Code angefordert',
+  login_2fa_erfolg: 'Anmeldung mit Zwei-Faktor',
+  login_2fa_fehlgeschlagen: 'Anmeldung: Code falsch',
+  logout: 'Abmeldung',
+  session_expired: 'Sitzung abgelaufen',
+  alle_abgemeldet: 'Auf allen Geräten abgemeldet',
+  password_self_change: 'Passwort selbst geändert',
+  password_self_change_failed: 'Passwort ändern fehlgeschlagen',
+  // Zwei-Faktor
+  twofa_aktiviert: 'Zwei-Faktor aktiviert',
+  twofa_wieder_aktiviert: 'Zwei-Faktor wieder aktiviert',
+  twofa_schluessel_gewechselt: 'Zwei-Faktor: neuer Schlüssel',
+  twofa_neuer_schluessel_begonnen: 'Zwei-Faktor: neuer Schlüssel begonnen',
+  twofa_eigener_modus: 'Zwei-Faktor: eigenes Intervall geändert',
+  twofa_scharf_code_falsch: 'Zwei-Faktor scharfschalten: falscher Code',
+  twofa_deaktiviert: 'Zwei-Faktor abgeschaltet',
+  twofa_verify_failed: 'Zwei-Faktor: Code falsch',
+  twofa_geraet_entzogen: 'Zwei-Faktor: Gerät entzogen',
+  twofa_geraete_entzogen: 'Zwei-Faktor: alle Geräte entzogen',
+  // Konten
+  user_create: 'Konto angelegt',
+  user_update: 'Konto geändert',
+  user_password_reset: 'Passwort zurückgesetzt',
+  user_2fa_reset: 'Zwei-Faktor zurückgesetzt (durch die Leitung)',
+  user_deactivate: 'Konto ausgestellt',
+  user_reactivate: 'Konto wieder aktiviert',
+  user_delete: 'Konto endgültig gelöscht',
+  datenauskunft: 'Datenauskunft heruntergeladen',
+  kontakt_profil: 'Kontaktliste: Freigaben geändert',
+  avatar_gesetzt: 'Profilbild gesetzt',
+  avatar_entfernt: 'Profilbild entfernt',
+  avatar_ausschnitt: 'Profilbild-Ausschnitt geändert',
+  // Familien und Kinder
+  familie_angelegt: 'Familie angelegt',
+  familie_geaendert: 'Familie umbenannt',
+  familie_papierkorb: 'Familie in den Papierkorb',
+  kind_angelegt: 'Kind angelegt',
+  kind_geaendert: 'Steckbrief geändert',
+  kind_kontakte: 'Kontakte eines Kindes geändert',
+  kind_papierkorb: 'Kind in den Papierkorb',
+  papierkorb_wiederhergestellt: 'Aus dem Papierkorb wiederhergestellt',
+  papierkorb_endgueltig: 'Endgültig gelöscht',
+  papierkorb_geleert: 'Papierkorb: Altes entfernt',
+  // Betreuungstag
+  abwesenheit_gemeldet: 'Krank/Urlaub gemeldet',
+  abwesenheit_geaendert: 'Krank/Urlaub geändert',
+  abwesenheit_geloescht: 'Krank/Urlaub zurückgenommen',
+  abholung_gemeldet: 'Abholung gemeldet',
+  abholung_zurueckgenommen: 'Abholmeldung zurückgenommen',
+  anwesenheit_nachtrag: 'Anwesenheit nachgetragen',
+  // Kalender, Aushänge, Nachrichten
+  termin_angelegt: 'Termin angelegt',
+  termin_geaendert: 'Termin geändert',
+  termin_geloescht: 'Termin abgesagt',
+  bulletin_delete: 'Aushang gelöscht',
+  bulletin_ablauf: 'Aushang abgelaufen und entfernt',
+  nachricht_entfernt: 'Nachricht entfernt (durch die Leitung)',
+  ordner_freigabe: 'Ordner: Freigabe für Eltern geändert',
+  // Notizen
   notiz_geloescht: 'Notiz gelöscht',
   notiz_gast_angelegt: 'Notiz: Gast eingeladen',
   notiz_gast_geaendert: 'Notiz: Gast geändert',
@@ -900,118 +951,21 @@ const AUDIT_LABELS = {
   notiz_gast_login: 'Notiz: Gast angemeldet',
   notiz_gast_login_failed: 'Notiz: Gast-Passwort falsch',
   notiz_gast_gesperrt: 'Notiz: Gastzugang gesperrt (Fehlversuche)',
-  backup_download: 'Backup heruntergeladen',
-  backup_restore: 'Backup eingespielt',
-  user_create: 'Benutzer angelegt',
-  user_update: 'Benutzer geändert',
-  alle_abgemeldet: 'Auf allen Geräten abgemeldet',
-  datenauskunft: 'Datenauskunft heruntergeladen',
-  geburtstag_freigabe: 'Geburtstags-Freigabe geändert',
-  kollegen_profil: 'Für die Kollegen geändert',
-  avatar_gesetzt: 'Profilbild gesetzt',
-  avatar_entfernt: 'Profilbild entfernt',
-  twofa_aktiviert: 'Zwei-Faktor aktiviert',
-  twofa_wieder_aktiviert: 'Zwei-Faktor wieder aktiviert',
-  twofa_schluessel_gewechselt: 'Zwei-Faktor: neuer Schlüssel',
-  twofa_neuer_schluessel_begonnen: 'Zwei-Faktor: neuer Schlüssel begonnen',
-  user_2fa_reset: 'Zwei-Faktor zurückgesetzt (durch Verwaltung)',
-  twofa_eigener_modus: 'Zwei-Faktor: eigenes Intervall geändert',
-  twofa_scharf_code_falsch: 'Zwei-Faktor scharfschalten: falscher Code',
-  avatar_ausschnitt: 'Profilbild-Ausschnitt geändert',
-  backup_empfaenger_add: 'Sicherungs-Schlüssel hinzugefügt',
-  backup_empfaenger_rename: 'Sicherungs-Schlüssel umbenannt',
-  backup_empfaenger_remove: 'Sicherungs-Schlüssel entfernt',
-  backup_empfaenger_geprueft: 'Sicherungs-Schlüssel geprüft',
-  backup_werkzeug: 'Notfall-Entschlüsseler heruntergeladen',
-  bestellrecht_aufgeraeumt: 'Bestellrecht entzogen: Meldungen aufgeräumt',
-  warnungen_geaendert: 'Gesetzliche Warnungen ein-/ausgeblendet',
-  twofa_deaktiviert: 'Zwei-Faktor abgeschaltet',
-  twofa_verify_failed: 'Zwei-Faktor: Code falsch',
-  twofa_geraet_entzogen: 'Zwei-Faktor: Gerät entzogen',
-  twofa_geraete_entzogen: 'Zwei-Faktor: alle Geräte entzogen',
-  login_2fa_noetig: 'Anmeldung: Code angefordert',
-  login_2fa_erfolg: 'Anmeldung mit Zwei-Faktor',
-  login_2fa_fehlgeschlagen: 'Anmeldung: Code falsch',
-  password_self_change: 'Passwort selbst geändert',
-  password_self_change_failed: 'Passwort ändern fehlgeschlagen',
-  schluessel_angelegt: 'Zugangsschlüssel angelegt',
-  schluessel_anlegen_fehlgeschlagen: 'Zugangsschlüssel: Passwort falsch',
-  schluessel_widerrufen: 'Zugangsschlüssel widerrufen',
-  schluessel_schreibzugriff: 'Schreibzugriff über Zugangsschlüssel',
-  user_password_reset: 'Passwort zurückgesetzt',
-  user_deactivate: 'Mitarbeiter ausgestellt',
-  user_austritt_vorgemerkt: 'Austritt vorgemerkt',
-  overtime_payout_create: 'Auszahlung angefragt',
-  overtime_payout_signed: 'Auszahlung per Unterschrift',
-  overtime_payout_confirm: 'Auszahlung bestätigt',
-  overtime_payout_reject: 'Auszahlung abgelehnt',
-  overtime_payout_withdraw: 'Auszahlung zurückgezogen',
-  overtime_payout_auto_withdraw: 'Auszahlung beim Ausstellen zurückgezogen',
-  product_category_create: 'Kategorie angelegt',
-  product_create: 'Produkt angelegt',
-  product_barcode_add: 'Barcode angelernt',
-  product_barcode_remove: 'Barcode entfernt',
-  product_update: 'Produkt geändert',
-  product_delete: 'Produkt gelöscht',
-  product_restore: 'Produkt wiederhergestellt',
-  product_purge: 'Produkt endgültig gelöscht',
-  product_merge: 'Produkte zusammengeführt',
-  product_category_update: 'Produkt-Kategorie umbenannt',
-  product_category_merge: 'Produkt-Kategorien zusammengeführt',
-  product_category_delete: 'Produkt-Kategorie gelöscht',
-  project_category_create: 'Auftrags-Kategorie angelegt',
-  project_category_rename: 'Auftrags-Kategorie umbenannt',
-  project_category_delete: 'Auftrags-Kategorie gelöscht',
-  supplier_create: 'Großhändler angelegt',
-  supplier_update: 'Großhändler geändert',
-  supplier_delete: 'Großhändler gelöscht',
-  supplier_restore: 'Großhändler wiederhergestellt',
-  supplier_purge: 'Großhändler endgültig gelöscht',
-  product_supplier_add: 'Großhändler-Angaben hinterlegt',
-  product_supplier_update: 'Großhändler-Angaben geändert',
-  product_supplier_remove: 'Großhändler-Angaben entfernt',
-  user_austritt_aufgehoben: 'Vormerkung aufgehoben',
-  user_reactivate: 'Mitarbeiter wiedereingestellt',
-  user_delete: 'Benutzer gelöscht',
-  reste_aufgeraeumt: 'Datenreste aufgeräumt',
-  bulletin_delete: 'Aushang gelöscht',
-  bulletin_ablauf: 'Aushang abgelaufen und entfernt',
-  order_delete: 'Bestellung gelöscht',
-  order_aufgeraeumt: 'Bestellungen aufgeräumt',
-  meldung_create: 'Meldung erstellt',
-  meldung_update: 'Meldung geändert',
-  meldung_status: 'Meldung: Stand gesetzt',
-  meldung_zurueckgezogen: 'Meldung zurückgezogen',
-  meldung_delete: 'Meldung endgültig gelöscht',
-  meldung_thema_create: 'Meldungs-Thema angelegt',
-  meldung_thema_update: 'Meldungs-Thema umbenannt',
-  meldung_thema_reihenfolge: 'Meldungs-Themen sortiert',
-  meldung_thema_delete: 'Meldungs-Thema gelöscht',
-  meldung_regel_create: 'Regelmäßige Meldung angelegt',
-  meldung_regel_update: 'Regelmäßige Meldung geändert',
-  meldung_regel_pause: 'Regelmäßige Meldung pausiert/fortgesetzt',
-  meldung_regel_delete: 'Regelmäßige Meldung gelöscht',
-  meldung_automatisch: 'Meldung automatisch (Regel)',
-  meldung_erinnerung_create: 'Erinnerung an Meldung gestellt',
-  meldung_erinnerung_update: 'Erinnerung an Meldung geändert',
-  meldung_erinnerung_delete: 'Erinnerung an Meldung gelöscht',
-  meldung_erinnerung_ausgeloest: 'Erinnerung an Meldung ausgelöst',
-  meldung_erinnerung_verpasst: 'Erinnerung an Meldung verfallen',
   notiz_erinnerung_create: 'Erinnerung an Notiz gestellt',
   notiz_erinnerung_update: 'Erinnerung an Notiz geändert',
   notiz_erinnerung_delete: 'Erinnerung an Notiz gelöscht',
   notiz_erinnerung_ausgeloest: 'Erinnerung an Notiz ausgelöst',
   notiz_erinnerung_verpasst: 'Erinnerung an Notiz verfallen',
-  vacation_create: 'Urlaubsanspruch angelegt',
-  vacation_update: 'Urlaubsanspruch geändert',
-  vacation_delete: 'Urlaubsanspruch gelöscht',
-  vacation_startcarry_update: 'Start-Resturlaub geändert',
-  payroll_export: 'Lohn-Export erzeugt',
-  closure_create: 'Abrechnung abgeschlossen',
-  closure_reopen: 'Abschluss aufgehoben',
-  closure_override: 'Änderung im abgerechneten Zeitraum',
-  closure_adjust: 'Nachtrag übernommen',
-  closure_discard: 'Nachtrag abgelehnt',
+  // Einstellungen und Sicherung
+  settings_update: 'Einstellungen geändert',
+  backup_download: 'Sicherung heruntergeladen',
+  backup_restore: 'Sicherung eingespielt',
+  backup_empfaenger_add: 'Sicherungs-Schlüssel hinzugefügt',
+  backup_empfaenger_rename: 'Sicherungs-Schlüssel umbenannt',
+  backup_empfaenger_remove: 'Sicherungs-Schlüssel entfernt',
+  backup_empfaenger_geprueft: 'Sicherungs-Schlüssel geprüft',
+  backup_werkzeug: 'Notfall-Entschlüsseler heruntergeladen',
+  reste_aufgeraeumt: 'Datenreste aufgeräumt',
 };
 
 let _audit = { action: '', from: '', to: '', logs: [], total: 0, offset: 0, limit: 100 };
@@ -1069,7 +1023,7 @@ async function renderAudit() {
   mainEl.innerHTML = `
     <div style="max-width:1000px;margin:0 auto;">
       <div class="card">
-        <h2 style="margin-bottom:0.5rem;">Audit-Log</h2>
+        <h2 style="margin-bottom:0.5rem;">Protokoll</h2>
         <p style="color:var(--text-light);font-size:0.9rem;margin-bottom:1rem;">
           Protokoll sicherheitsrelevanter Aktionen (Login, Backup, Benutzerverwaltung). Neueste zuerst.
           Zeiteintrags- und Abwesenheits-Änderungen sind zusätzlich im jeweiligen „Änderungsverlauf" einsehbar.
@@ -1120,304 +1074,6 @@ async function renderAudit() {
   // Die Zeilen kommen erst jetzt. Scheitert das, stuende eine leere Tabelle da, die wie „nichts
   // protokolliert" aussieht — deshalb die Fehleranzeige statt der ganzen Seite (R4).
   if (await seiteLaden(async () => { await auditLoad(true); return true; }, () => renderAudit())) auditPaint();
-}
-
-// --- Gelöschte Einträge (Papierkorb). Chef/Admin: alle; Mitarbeiter: nur selbst gelöschte (Server filtert) ---
-async function renderDeletedEntries() {
-  if (!S.user) { navigate('/'); return; }
-  $app().innerHTML = layout('<div class="loading"><div class="spinner"></div></div>', 'deleted-entries');
-  bindLayout();
-
-  const data = await seiteLaden(() => api('GET', '/api/entries/deleted'), () => renderDeletedEntries());
-  if (!data) return;
-
-  const entries = data.entries || [];
-  const rows = entries.map(e => {
-    const proj = e.project_name || e.project_text || '';
-    const suchtext = [e.date, e.user_name, proj, e.deleted_by_name, e.delete_reason].filter(Boolean).join(' ');
-    return `<tr data-suchtext="${esc(suchtext)}">
-      <td style="white-space:nowrap;">${esc(e.date)}</td>
-      <td>${esc(e.user_name)}</td>
-      <td style="white-space:nowrap;">${esc(e.time_from)}–${esc(e.time_to)}</td>
-      <td>${esc(proj)}</td>
-      <td style="color:var(--text-light);">${esc(String(e.deleted_at || '').slice(0, 19))}</td>
-      <td>${esc(e.deleted_by_name || '—')}</td>
-      <td style="color:var(--text-light);">${esc(e.delete_reason || '')}</td>
-      <td><button class="btn btn-outline btn-sm restore-entry" data-id="${e.id}" type="button">Wiederherstellen</button></td>
-    </tr>`;
-  }).join('');
-
-  const mainEl = document.querySelector('.main');
-  mainEl.innerHTML = `
-    <div style="max-width:1100px;margin:0 auto;">
-      <div class="card">
-        <h2 style="margin-bottom:0.5rem;">Gelöschte Einträge</h2>
-        <p style="color:var(--text-light);font-size:0.9rem;margin-bottom:1rem;">
-          Soft-gelöschte Zeiteinträge bleiben für die Revisionssicherheit (GoBD) erhalten und sind hier einsehbar.
-          Wiederherstellen setzt den Eintrag zurück; der Vorgang wird im Änderungsverlauf protokolliert.
-        </p>
-        ${entries.length ? listenSucheHtml('papierkorb-eintraege', 'Datum, Mitarbeiter, Projekt oder Begründung suchen …') : ''}
-        <div style="overflow-x:auto;">
-          <table class="data-table" style="width:100%;font-size:0.88rem;">
-            <thead><tr>
-              <th>Datum</th><th>Mitarbeiter</th><th>Zeit</th><th>Projekt</th>
-              <th>Gelöscht am</th><th>Gelöscht von</th><th>Begründung</th><th></th>
-            </tr></thead>
-            <tbody id="trash-entries-tbody">${rows || '<tr><td colspan="8" style="color:var(--text-light);">Keine gelöschten Einträge.</td></tr>'}</tbody>
-          </table>
-        </div>
-      </div>
-    </div>`;
-
-  bindListenSuche('papierkorb-eintraege', '#trash-entries-tbody');
-
-  mainEl.querySelectorAll('.restore-entry').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      if (!(await confirmModal('Diesen Eintrag wiederherstellen?', { title: 'Wiederherstellen', okLabel: 'Wiederherstellen', danger: false }))) return;
-      const reason = await promptModal('Begründung für die Wiederherstellung (optional):', { title: 'Begründung' });
-      if (reason === null) return; // Abbrechen → bleibt im Papierkorb
-      try {
-        await api('POST', '/api/entries/' + btn.dataset.id + '/restore', { reason: reason.trim() });
-        toast('Eintrag wiederhergestellt', 'success');
-        renderDeletedEntries();
-      } catch (err) { toast(err.message, 'error'); }
-    });
-  });
-}
-
-// --- Gelöschte Projekte (Papierkorb). Nur Chef/Admin: wiederherstellen oder endgültig löschen ---
-async function renderDeletedProjects() {
-  if (!isChefOrAdmin()) { navigate('/'); return; }
-  $app().innerHTML = layout('<div class="loading"><div class="spinner"></div></div>', 'deleted-projects');
-  bindLayout();
-
-  const data = await seiteLaden(() => api('GET', '/api/projects/deleted'), () => renderDeletedProjects());
-  if (!data) return;
-  const projects = data.projects || [];
-  const rows = projects.map(p => `<tr>
-    <td>${esc(p.name)}</td>
-    <td>${esc(p.client || '—')}</td>
-    <td>${(p.assigned_users || []).length ? esc(p.assigned_users.map(u => u.name).join(', ')) : '—'}</td>
-    <td style="color:var(--text-light);white-space:nowrap;">${esc(String(p.deleted_at || '').slice(0, 19))}</td>
-    <td>${esc(p.deleted_by_name || '—')}</td>
-    <td style="white-space:nowrap;">
-      <button class="btn btn-outline btn-sm restore-project" data-id="${p.id}" type="button">Wiederherstellen</button>
-      <button class="btn btn-danger btn-sm purge-project" data-id="${p.id}" data-name="${esc(p.name)}" type="button">Endgültig löschen</button>
-    </td>
-  </tr>`).join('');
-
-  const mainEl = document.querySelector('.main');
-  mainEl.innerHTML = `
-    <div style="max-width:1000px;margin:0 auto;">
-      <div class="card">
-        <h2 style="margin-bottom:0.5rem;">Gelöschte Projekte</h2>
-        <p style="color:var(--text-light);font-size:0.9rem;margin-bottom:1rem;">
-          Gelöschte Aufträge liegen im Papierkorb – inkl. Zuweisungen und Zwischenzielen – und lassen sich
-          wiederherstellen. <strong>Endgültig löschen</strong> entfernt den Auftrag unwiderruflich; der
-          Projektname bleibt in vorhandenen Zeitnachweisen/Planungen als Freitext erhalten (die Statistik
-          rechnet die Stunden weiter mit). Nur Chef/Admin.
-        </p>
-        <div style="overflow-x:auto;">
-          <table class="data-table" style="width:100%;font-size:0.88rem;">
-            <thead><tr><th>Projekt</th><th>Kunde</th><th>Zugewiesen</th><th>Gelöscht am</th><th>Gelöscht von</th><th></th></tr></thead>
-            <tbody>${rows || '<tr><td colspan="6" style="color:var(--text-light);">Keine gelöschten Projekte.</td></tr>'}</tbody>
-          </table>
-        </div>
-      </div>
-    </div>`;
-
-  mainEl.querySelectorAll('.restore-project').forEach(btn => btn.addEventListener('click', async () => {
-    if (!(await confirmModal('Dieses Projekt wiederherstellen?', { title: 'Wiederherstellen', okLabel: 'Wiederherstellen', danger: false }))) return;
-    try { await api('POST', '/api/projects/' + btn.dataset.id + '/restore'); toast('Projekt wiederhergestellt', 'success'); renderDeletedProjects(); } catch (err) { toast(err.message, 'error'); }
-  }));
-  mainEl.querySelectorAll('.purge-project').forEach(btn => btn.addEventListener('click', async () => {
-    if (!(await confirmModal(`„${btn.dataset.name}" wirklich ENDGÜLTIG löschen?\n\nZuweisungen und Zwischenziele werden unwiderruflich entfernt. Der Projektname bleibt in vorhandenen Zeitnachweisen/Planungen als Freitext erhalten.`, { title: 'Endgültig löschen', okLabel: 'Endgültig löschen', danger: true }))) return;
-    try { await api('DELETE', '/api/projects/' + btn.dataset.id + '/purge'); toast('Projekt endgültig gelöscht', 'success'); renderDeletedProjects(); } catch (err) { toast(err.message, 'error'); }
-  }));
-}
-
-// --- Gelöschte Abwesenheiten (Papierkorb). Chef/Admin: alle; Mitarbeiter: nur selbst gelöschte (Server filtert) ---
-async function renderDeletedAbsences() {
-  if (!S.user) { navigate('/'); return; }
-  $app().innerHTML = layout('<div class="loading"><div class="spinner"></div></div>', 'deleted-absences');
-  bindLayout();
-
-  const data = await seiteLaden(() => api('GET', '/api/absences/deleted/list'), () => renderDeletedAbsences());
-  if (!data) return;
-
-  const absences = data.absences || [];
-  const rows = absences.map(a => {
-    const t = ABSENCE_TYPES[a.type];
-    const typeLabel = t ? `${t.icon} ${t.label}` : a.type;
-    return `<tr data-suchtext="${esc([typeLabel, a.user_name, a.date_from, a.date_to, a.status, a.deleted_by_name, a.delete_reason].filter(Boolean).join(' '))}">
-      <td>${esc(typeLabel)}</td>
-      <td>${esc(a.user_name || '—')}</td>
-      <td style="white-space:nowrap;">${esc(a.date_from)}${a.date_to !== a.date_from ? '–' + esc(a.date_to) : ''}</td>
-      <td>${esc(a.status)}</td>
-      <td style="color:var(--text-light);">${esc(String(a.deleted_at || '').slice(0, 19))}</td>
-      <td>${esc(a.deleted_by_name || '—')}</td>
-      <td style="color:var(--text-light);">${esc(a.delete_reason || '')}</td>
-      <td>${isAdmin()
-        ? `<button class="btn btn-outline btn-sm restore-absence" data-id="${a.id}" type="button">Wiederherstellen</button>`
-        : `<button class="btn btn-outline btn-sm reapply-absence" data-id="${a.id}" type="button">Neu beantragen</button>`}</td>
-    </tr>`;
-  }).join('');
-
-  const mainEl = document.querySelector('.main');
-  mainEl.innerHTML = `
-    <div style="max-width:1100px;margin:0 auto;">
-      <div class="card">
-        <h2 style="margin-bottom:0.5rem;">Gelöschte Abwesenheiten</h2>
-        <p style="color:var(--text-light);font-size:0.9rem;margin-bottom:1rem;">
-          Soft-gelöschte Abwesenheiten (Urlaub, Krankheit, FZA …) bleiben für die Revisionssicherheit (GoBD)
-          erhalten. ${isAdmin()
-            ? 'Als Admin kannst du sie <strong>wiederherstellen</strong> (sie kommen als bereits genehmigt zurück); der Vorgang wird im Verlauf protokolliert.'
-            : 'Sie werden <strong>nicht wiederhergestellt</strong> (das brächte sie als bereits genehmigt zurück) – stattdessen kannst du sie mit „Neu beantragen" als frischen Antrag erneut einreichen, der wieder durch die Genehmigung läuft.'}
-        </p>
-        ${absences.length ? listenSucheHtml('papierkorb-abwesenheiten', 'Typ, Mitarbeiter, Zeitraum oder Begründung suchen …') : ''}
-        <div style="overflow-x:auto;">
-          <table class="data-table" style="width:100%;font-size:0.88rem;">
-            <thead><tr>
-              <th>Typ</th><th>Mitarbeiter</th><th>Zeitraum</th><th>Status</th>
-              <th>Gelöscht am</th><th>Gelöscht von</th><th>Begründung</th><th></th>
-            </tr></thead>
-            <tbody id="trash-absences-tbody">${rows || '<tr><td colspan="8" style="color:var(--text-light);">Keine gelöschten Abwesenheiten.</td></tr>'}</tbody>
-          </table>
-        </div>
-      </div>
-    </div>`;
-
-  bindListenSuche('papierkorb-abwesenheiten', '#trash-absences-tbody');
-
-  mainEl.querySelectorAll('.reapply-absence').forEach(btn => {
-    btn.addEventListener('click', () => {
-      const a = absences.find(x => String(x.id) === btn.dataset.id);
-      if (!a) return;
-      // Frischer Antrag mit den alten Daten vorbefüllt → läuft wieder durch die Genehmigung.
-      showAbsenceForm(null, a.type, a.date_from, a.date_to, a.comment || '', a.user_id);
-    });
-  });
-
-  // Admin-Ausnahme: echtes Wiederherstellen (un-delete, kommt als genehmigt zurück).
-  mainEl.querySelectorAll('.restore-absence').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      if (!(await confirmModal('Diese Abwesenheit wiederherstellen? Sie kommt als bereits genehmigt zurück.', { title: 'Wiederherstellen', okLabel: 'Wiederherstellen', danger: false }))) return;
-      const reason = await promptModal('Begründung für die Wiederherstellung (optional):', { title: 'Begründung' });
-      if (reason === null) return; // Abbrechen → bleibt im Papierkorb
-      try {
-        await api('POST', '/api/absences/' + btn.dataset.id + '/restore', { reason: reason.trim() });
-        toast('Abwesenheit wiederhergestellt', 'success');
-        renderDeletedAbsences();
-      } catch (err) { toast(err.message, 'error'); }
-    });
-  });
-}
-
-// --- Ausgestellte Mitarbeiter (Papierkorb). Chef+Admin; Mitarbeiter haben KEINEN Zugriff ---
-async function renderDeletedUsers() {
-  if (!canManageUsers()) { navigate('/'); return; }
-  $app().innerHTML = layout('<div class="loading"><div class="spinner"></div></div>', 'deleted-users');
-  bindLayout();
-
-  const data = await seiteLaden(() => api('GET', '/api/users/inactive'), () => renderDeletedUsers());
-  if (!data) return;
-
-  const users = data.users || [];
-  const rows = users.map(u => `<tr>
-      <td>${esc(u.name)}</td>
-      <td>${esc(u.username)}</td>
-      <td><span class="badge badge-${u.role}">${roleName(u.role)}</span></td>
-      <td style="white-space:nowrap;">${esc(u.employed_until || '—')}</td>
-      <td style="color:var(--text-light);">${esc(String(u.deactivated_at || '').slice(0, 19))}</td>
-      <td>${esc(u.deactivated_by_name || '—')}</td>
-      <td class="actions" style="white-space:nowrap;">
-        <button class="btn btn-outline btn-sm reactivate-user" data-id="${u.id}" data-name="${esc(u.name)}" type="button">Wiedereinstellen</button>
-        ${isAdmin() ? `<button class="btn btn-danger btn-sm purge-user" data-id="${u.id}" data-name="${esc(u.name)}" type="button">Endgültig löschen</button>` : ''}
-      </td>
-    </tr>`).join('');
-
-  const mainEl = document.querySelector('.main');
-  mainEl.innerHTML = `
-    <div style="max-width:1100px;margin:0 auto;">
-      <div class="card">
-        <h2 style="margin-bottom:0.5rem;">Ausgestellte Mitarbeiter</h2>
-        <p style="color:var(--text-light);font-size:0.9rem;margin-bottom:1rem;">
-          Ausgestellte Mitarbeiter können sich nicht mehr anmelden, bleiben aber mit allen Zeiten,
-          Abwesenheiten und Planungen erhalten und werden für ihren Anstellungszeitraum weiter in
-          Statistik und PDF berücksichtigt. <strong>Wiedereinstellen</strong> reaktiviert den Account ab
-          einem Wiedereintrittsdatum (die Lücke zählt 0 Soll-Stunden). <strong>Endgültig löschen</strong>
-          entfernt den Mitarbeiter samt aller Daten unwiderruflich.
-        </p>
-        <div style="overflow-x:auto;">
-          <table class="data-table" style="width:100%;font-size:0.88rem;">
-            <thead><tr>
-              <th>Name</th><th>Benutzername</th><th>Rolle</th><th>Austritt</th>
-              <th>Ausgestellt am</th><th>Ausgestellt von</th><th></th>
-            </tr></thead>
-            <tbody>${rows || '<tr><td colspan="7" style="color:var(--text-light);">Keine ausgestellten Mitarbeiter.</td></tr>'}</tbody>
-          </table>
-        </div>
-      </div>
-    </div>`;
-
-  mainEl.querySelectorAll('.reactivate-user').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      const today = new Date().toLocaleDateString('sv-SE');
-      const startDate = await promptModal(
-        `"${btn.dataset.name}" wiedereinstellen. Ab dem Wiedereintrittsdatum läuft die Soll-Stunden-Berechnung wieder; die Zeit der Ausstellung bleibt mit 0 Soll-Stunden erhalten.\n\nWiedereintrittsdatum:`,
-        { title: 'Wiedereinstellen', okLabel: 'Wiedereinstellen', multiline: false, inputType: 'date', defaultValue: today, required: true, requiredMsg: 'Bitte ein Wiedereintrittsdatum wählen.' }
-      );
-      if (startDate === null) return;
-      try {
-        await api('POST', '/api/users/' + btn.dataset.id + '/reactivate', { start_date: startDate.trim() });
-        toast('Mitarbeiter wiedereingestellt', 'success');
-        renderDeletedUsers();
-      } catch (err) { toast(err.message, 'error'); }
-    });
-  });
-
-  // Endgültig löschen (nur Admin, gedacht für Testkonten — Regel in konto-loeschen.js): Der Dialog nennt,
-  // was verschwindet und was bleibt; bestätigt wird durch Eintippen des Namens, ein Klick reicht nicht.
-  mainEl.querySelectorAll('.purge-user').forEach(btn => {
-    btn.addEventListener('click', async () => {
-      let v;
-      try { v = await api('GET', '/api/users/' + btn.dataset.id + '/loeschen-vorschau'); }
-      catch (err) { toast(err.message, 'error'); return; }
-      if (v.gesperrt) {
-        await confirmModal(v.gesperrt, { title: 'Endgültig löschen nicht möglich', okLabel: 'Verstanden', danger: false, nurOk: true });
-        return;
-      }
-      const zeile = (n, eins, viele, zusatz) => n ? `· ${n} ${n === 1 ? eins : viele}${zusatz ? ' ' + zusatz : ''}` : null;
-      const geht = [
-        zeile(v.geht.eintraege, 'Zeiteintrag', 'Zeiteinträge', '(auch im Papierkorb)'),
-        zeile(v.geht.abwesenheiten, 'Abwesenheit', 'Abwesenheiten'),
-        zeile(v.geht.notizen, 'eigene Notiz', 'eigene Notizen', '(auch für alle, mit denen sie geteilt wurden)'),
-        zeile(v.geht.planungen, 'Planung, in der nur diese Person eingeteilt ist', 'Planungen, in denen nur diese Person eingeteilt ist'),
-        zeile(v.geht.werkzeug, 'Werkzeug-Ausleihe', 'Werkzeug-Ausleihen'),
-        '· das Konto mit Zugang, Einstellungen, Soll-Stunden, Urlaubsanspruch und Profilbild',
-      ].filter(Boolean);
-      const bleibt = [
-        zeile(v.bleibt.planungenMitAnderen, 'Planung mit anderen', 'Planungen mit anderen', '(die Person wird ausgetragen)'),
-        zeile(v.bleibt.planungenFuerAndere, 'Planung, die diese Person für andere angelegt hat', 'Planungen, die diese Person für andere angelegt hat'),
-        zeile(v.bleibt.bestellungen, 'Bestellung', 'Bestellungen'),
-        zeile(v.bleibt.aushaenge, 'Aushang', 'Aushänge'),
-        zeile(v.bleibt.meldungen, 'Meldung', 'Meldungen'),
-      ].filter(Boolean);
-      const name = v.name || btn.dataset.name;
-      const text = `„${name}" endgültig löschen?\n\nDanach ist weg:\n${geht.join('\n')}`
-        + (bleibt.length ? `\n\nEs bleibt (als „Gelöschtes Konto"):\n${bleibt.join('\n')}` : '')
-        + `\n\nRückgängig nur über eine Sicherung. Zum Bestätigen den Namen eintippen:`;
-      const eingabe = await promptModal(text, { title: 'Endgültig löschen', okLabel: 'Endgültig löschen', danger: true,
-        multiline: false, placeholder: name,
-        pruefen: (w) => w.trim() === name.trim() ? null : `Der Name stimmt nicht — bitte genau „${name}" eintippen.` });
-      if (eingabe === null) return;
-      try {
-        await api('DELETE', '/api/users/' + btn.dataset.id);
-        toast(`„${name}" endgültig gelöscht`, 'success');
-        renderDeletedUsers();
-      } catch (err) { toast(err.message, 'error'); }
-    });
-  });
 }
 
 // --- Dokumente (Ablage) ---
@@ -1508,7 +1164,8 @@ async function renderDocuments() {
     () => renderDocuments());
   if (!data) return;
 
-  const manage = isChefOrAdmin() || (S.user && S.user.can_upload);
+  const manage = darfHochladen();
+  const oben = !folderId;   // oberste Ebene: nur dort lässt sich ein Ordner für Eltern freigeben
   const crumbs = [{ id: null, name: 'Dokumente' }].concat(data.breadcrumb || []);
   const breadcrumbHtml = crumbs.map((c, i) => {
     const last = i === crumbs.length - 1;
@@ -1520,8 +1177,9 @@ async function renderDocuments() {
   const folderRows = (data.folders || []).map(f => `
     <div class="doc-row" data-suchtext="${esc(f.name)}">
       <a class="doc-link" href="#/documents/${f.id}"><span class="doc-icon">📁</span> ${esc(f.name)}</a>
-      <span class="doc-meta">${f.subfolder_count} Ordner · ${f.document_count} Dateien</span>
+      <span class="doc-meta">${f.subfolder_count} Ordner · ${f.document_count} Dateien${(istTeam() && oben) ? (f.fuer_eltern ? ' · <span class="doc-frei" title="Eltern sehen diesen Ordner und alles darin">&#128106; für Eltern sichtbar</span>' : ' · nur Team') : ''}</span>
       ${manage ? `<span class="doc-actions">
+        ${oben ? `<button class="btn btn-sm btn-outline doc-folder-freigabe" data-id="${f.id}" data-name="${esc(f.name)}" data-frei="${f.fuer_eltern ? 1 : 0}">${f.fuer_eltern ? 'Freigabe aufheben' : 'Für Eltern freigeben'}</button>` : ''}
         <button class="btn btn-sm btn-outline doc-folder-rename" data-id="${f.id}" data-name="${esc(f.name)}">Umbenennen</button>
         <button class="btn btn-sm btn-outline doc-folder-move" data-id="${f.id}" data-name="${esc(f.name)}">Verschieben</button>
         <button class="btn btn-sm btn-danger doc-folder-delete" data-id="${f.id}" data-name="${esc(f.name)}">Löschen</button>
@@ -1560,7 +1218,10 @@ async function renderDocuments() {
     <div style="max-width:900px;margin:0 auto;">
       <div class="card">
         <div class="doc-breadcrumb">${breadcrumbHtml}</div>
-        <p class="hinweis-box" id="doc-hinweis" style="margin:.2rem 0 .7rem">Diese Ablage sehen alle Mitarbeiter.${manage ? ' Bitte keine Lohnunterlagen, Verträge oder Krankmeldungen ablegen.' : ''}</p>
+        ${istTeam() ? `<p class="hinweis-box${data.fuer_eltern ? ' hinweis-box--eltern' : ''}" id="doc-hinweis" style="margin:.2rem 0 .7rem">${
+          oben ? 'Die Ablage gehört dem Team. Eltern sehen nur Ordner, die hier ausdrücklich <strong>für Eltern freigegeben</strong> sind — samt allem darin. Dateien direkt auf dieser Ebene sehen sie nie.'
+          : data.fuer_eltern ? '&#128106; <strong>Diesen Ordner sehen die Eltern</strong> — mit allem, was darin liegt. Bitte hier nichts ablegen, was nur eine Familie betrifft (Verträge, Atteste).'
+          : 'Diesen Ordner sieht nur das Team.'}</p>` : ''}
         ${storageHtml}
         ${manage ? `<div class="doc-toolbar">
           <button class="btn btn-sm btn-outline" id="doc-new-folder">+ Neuer Ordner</button>
@@ -1593,6 +1254,20 @@ async function renderDocuments() {
       await api('POST', '/api/documents/folders', { name: name.trim(), parent_id: folderId });
       renderDocuments();
     } catch (e) { toast(e.message, 'error'); }
+  });
+
+  // Ordner für Eltern freigeben / Freigabe aufheben (nur oberste Ebene)
+  mainEl.querySelectorAll('.doc-folder-freigabe').forEach(btn => {
+    btn.addEventListener('click', async () => {
+      const frei = btn.dataset.frei === '1';
+      const ok = await confirmModal(frei
+        ? `Freigabe aufheben?\n\nDen Ordner „${btn.dataset.name}" und alles darin sehen die Eltern dann nicht mehr.`
+        : `Für Eltern freigeben?\n\nALLE Eltern sehen dann den Ordner „${btn.dataset.name}" und alles, was darin liegt oder künftig hineinkommt — auch in seinen Unterordnern.`,
+        { title: frei ? 'Freigabe aufheben' : 'Für Eltern freigeben', okLabel: frei ? 'Aufheben' : 'Freigeben', danger: false });
+      if (!ok) return;
+      try { await api('PUT', '/api/documents/folders/' + btn.dataset.id, { name: btn.dataset.name, fuer_eltern: !frei }); renderDocuments(); }
+      catch (e) { toast(e.message, 'error'); }
+    });
   });
 
   // Ordner umbenennen

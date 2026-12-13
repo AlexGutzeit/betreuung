@@ -99,7 +99,7 @@ function kindAusgeben(db, k, mitKontakten) {
   const heute = berlinHeute();
   const aus = {
     id: k.id, familie_id: k.familie_id, vorname: k.vorname, nachname: k.nachname || '', name: b.kindName(k),
-    geburtsdatum: k.geburtsdatum || null, alter: b.alterAm(k.geburtsdatum, heute),
+    geburtsdatum: k.geburtsdatum || null, alter: b.alterAm(k.geburtsdatum, heute), alter_text: b.alterText(k.geburtsdatum, heute),
     betreuung_von: k.betreuung_von || null, betreuung_bis: k.betreuung_bis || null,
     in_betreuung: rechte.inBetreuung(k, heute),
     zeiten: b.zeitenLesen(k.zeiten),

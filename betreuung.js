@@ -140,6 +140,20 @@ function alterAm(geburtsdatum, stichtag) {
   if (stichtag.slice(5) < geburtsdatum.slice(5)) jahre--;
   return jahre < 0 ? null : jahre;
 }
+/**
+ * Alter in Worten. In der Tagespflege sind die Kinder klein — „0 Jahre" sagt nichts, deshalb unter zwei
+ * Jahren in Monaten: „10 Monate", „1 Jahr, 4 Monate", ab zwei Jahren „2 Jahre". '' ohne Geburtsdatum.
+ */
+function alterText(geburtsdatum, stichtag) {
+  if (!istDatum(geburtsdatum) || !istDatum(stichtag) || stichtag < geburtsdatum) return '';
+  let monate = (Number(stichtag.slice(0, 4)) - Number(geburtsdatum.slice(0, 4))) * 12 + Number(stichtag.slice(5, 7)) - Number(geburtsdatum.slice(5, 7));
+  if (stichtag.slice(8) < geburtsdatum.slice(8)) monate--;
+  const jahre = Math.floor(monate / 12), rest = monate % 12;
+  const mon = (n) => `${n} ${n === 1 ? 'Monat' : 'Monate'}`;
+  if (jahre >= 2) return `${jahre} Jahre`;
+  if (jahre === 1) return rest ? `1 Jahr, ${mon(rest)}` : '1 Jahr';
+  return mon(monate);
+}
 const einstellung = (db, key, vorgabe) => {
   try { const r = db.prepare('SELECT value FROM settings WHERE key = ?').get(key); return (r && r.value != null && r.value !== '') ? r.value : vorgabe; }
   catch (_) { return vorgabe; }
@@ -152,4 +166,4 @@ function text(wert, max) {
 
 module.exports = { WOCHENTAGE, WT_KURZ, wochentag, tagPlus, tageZwischen, datumText, datumKurz, zeitraumText, minutenZwischen,
   zeitenLesen, zeitenPruefen, gebuchtAm, schliesstage, freierTag,
-  ABWESENHEIT_ARTEN, ABWESENHEIT_TITEL, abwesenheitenIm, kindName, alterAm, einstellung, text };
+  ABWESENHEIT_ARTEN, ABWESENHEIT_TITEL, abwesenheitenIm, kindName, alterAm, alterText, einstellung, text };

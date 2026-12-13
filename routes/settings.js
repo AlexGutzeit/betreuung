@@ -338,7 +338,7 @@ router.post('/logo', authenticate, authorize('leitung'), logoUpload, async (req,
       if (alt !== name) try { fs.unlinkSync(path.join(uploadsDir, alt)); } catch (_) {}
     }
 
-    logAudit(db, { userId: req.user.id, username: req.user.username, action: 'settings_update', details: 'Firmen-Logo gesetzt', ip: req.ip });
+    logAudit(db, { userId: req.user.id, username: req.user.username, action: 'settings_update', details: 'Logo gesetzt', ip: req.ip });
     res.json({ logo: logoPath });
   } catch (e) {
     console.error('Logo-Upload fehlgeschlagen:', e.message);
@@ -359,7 +359,7 @@ router.delete('/logo', authenticate, authorize('leitung'), (req, res) => {
   }
 
   db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').run('company_logo', '');
-  logAudit(db, { userId: req.user.id, username: req.user.username, action: 'settings_update', details: 'Firmen-Logo entfernt', ip: req.ip });
+  logAudit(db, { userId: req.user.id, username: req.user.username, action: 'settings_update', details: 'Logo entfernt', ip: req.ip });
   res.json({ success: true });
 });
 

@@ -1,6 +1,12 @@
 // ================================================================
-// Arbeitsdokumentation - Frontend Application
+// Betreuung — Oberfläche, Kern: Zustand, Server-Aufrufe, Hilfen, Dialoge, Seitenwahl
 // ================================================================
+// Klassische Skripte (keine Module): Alles hier ist global und wird von den Seiten-Dateien benutzt.
+// Reihenfolge in index.html: diese Datei zuerst, app-9-start.js zuletzt.
+
+// Der Name der App, wie ihn die Einstellungen vorgeben (Branding): Der Server setzt ihn in den Seitentitel,
+// von dort übernehmen ihn Anmeldeseite und Kopfzeile.
+const APP_NAME = document.title || 'Betreuung';
 
 // --- State ---
 // Beschädigter localStorage (abgestürzter Tab, voller Speicher) darf die App NICHT komplett lahmlegen:
@@ -28,29 +34,15 @@ const S = {
   avatarStand: {},          // { userId: Zeitstempel } — Frischemarke je Profilbild
   tabId: Math.random().toString(36).slice(2),
   sse: null,
-  entries: [],
-  users: [],
-  projects: [],
+  users: [],                // das Team (für „Notiz teilen")
   settings: {},
-  view: 'day',
-  currentDate: new Date(),
-  filterUserId: '',
-  filterProjectId: '',
-  filterSearch: '',
-  filterRegie: '',
-  filterAbsenceType: '',
-  welcomeWeekOffset: 0,
-  badges: { bulletin: 0, notes: 0, orders: 0 },
+  // Zähler am Menü — siehe routes/badges.js
+  badges: { bulletin: 0, nachrichten: 0, abwesenheit: 0, vorrat: 0, tagesnotiz: 0, notes: 0 },
   hasLegal: { impressum: false, datenschutz: false }, // ob Impressum/Datenschutz hinterlegt sind (für Links)
-  _lastRoute: '/welcome', // letzte Seite vor Impressum/Datenschutz (für den „Zurück"-Link)
-  // Woher kam das Übernehmen einer Planung? Der „Zurück"-Knopf im Zeiteintrag soll dorthin
-  // zurückführen — von der Willkommensseite aus also zur Willkommensseite und nicht zur Planung.
-  // Nach einem Neuladen der Seite ist der Merker leer; dann gilt wie bisher die Planung.
-  _uebernahmeVon: null,
-  // Arbeitszeit-Vorgaben der Firma (Beginn, Stunden/Tag, Pause). Einmal je Sitzung geladen und
-  // hier gemerkt — sie ändern sich selten und werden an mehreren Stellen zur Vorbelegung gebraucht.
-  arbeitszeit: null,
-  warnungen: null,          // persoenliche Warn-Schalter; null = noch nicht geladen ⇒ alles an
+  _lastRoute: '/start', // letzte Seite vor Impressum/Datenschutz (für den „Zurück"-Link)
+  // Werte des Betriebs (übliche Betreuungszeit, Auswahllisten). Einmal je Sitzung geladen und hier
+  // gemerkt — sie ändern sich selten und werden an mehreren Stellen zur Vorbelegung gebraucht.
+  betrieb: null,
 };
 
 // Ein zweiter Tab desselben Geraets haelt sein Anmelde-Token im Speicher DIESER Seite. Wird es
@@ -489,98 +481,23 @@ function markSeen(topic) {
   api('POST', '/api/badges/' + topic).catch(() => {});
 }
 
+// Welche Zähler es gibt — je einer am gleichnamigen Menüpunkt (id="nav-badge-<name>").
+const ZAEHLER = ['bulletin', 'nachrichten', 'abwesenheit', 'vorrat', 'tagesnotiz', 'notes'];
 function refreshBadges() {
-  for (const key of ['bulletin', 'notes', 'orders', 'absences', 'konto', 'betreuer', 'meldungen']) {
+  for (const key of ZAEHLER) {
     const el = document.getElementById('nav-badge-' + key);
     if (!el) continue;
     const n = S.badges[key] || 0;
     el.textContent = n > 99 ? '99+' : String(n);
     el.style.display = n ? '' : 'none';
   }
-  const total = (S.badges.bulletin || 0) + (S.badges.notes || 0) + (S.badges.orders || 0) + (S.badges.absences || 0) + (S.badges.konto || 0) + (S.badges.mitarbeiter || 0) + (S.badges.meldungen || 0);
+  const total = ZAEHLER.reduce((summe, key) => summe + (S.badges[key] || 0), 0);
   if ('setAppBadge' in navigator) {
     if (total > 0) navigator.setAppBadge(total).catch(() => {});
     else navigator.clearAppBadge().catch(() => {});
   }
 }
 
-function fmtH(val) {
-  const neg = val < 0;
-  const totalMin = Math.round(Math.abs(val) * 60);
-  const h = Math.floor(totalMin / 60);
-  const m = totalMin % 60;
-  return (neg ? '-' : '') + h + ':' + String(m).padStart(2, '0');
-}
-
-const REGIE_LABELS = { 0: 'Nein', 1: 'Ja', 2: 'pauschal', 3: 'Büro', 4: 'Lager', 5: 'Intern' };
-
-// Tatsächliche Arbeitszeit berechnen (überlappende Einträge nicht doppelt zählen)
-function calcActualHours(entries) {
-  // Gruppieren nach User + Datum
-  const groups = {};
-  for (const e of entries) {
-    const key = `${e.user_id}_${e.date}`;
-    if (!groups[key]) groups[key] = [];
-    groups[key].push(e);
-  }
-  let total = 0;
-  for (const key of Object.keys(groups)) {
-    const group = groups[key];
-    // Intervalle als Minuten ab Mitternacht + Pausenminuten
-    const intervals = group.map(e => {
-      const [fh, fm] = e.time_from.split(':').map(Number);
-      const [th, tm] = e.time_to.split(':').map(Number);
-      return { from: fh * 60 + fm, to: th * 60 + tm, breakMin: e.break_minutes || 0 };
-    }).filter(i => i.to > i.from).sort((a, b) => a.from - b.from);
-    if (!intervals.length) continue;
-    // Intervalle mergen
-    const merged = [{ from: intervals[0].from, to: intervals[0].to }];
-    let totalBreak = intervals[0].breakMin;
-    for (let i = 1; i < intervals.length; i++) {
-      const cur = intervals[i];
-      const last = merged[merged.length - 1];
-      totalBreak += cur.breakMin;
-      if (cur.from <= last.to) {
-        last.to = Math.max(last.to, cur.to);
-      } else {
-        merged.push({ from: cur.from, to: cur.to });
-      }
-    }
-    const bruttoMin = merged.reduce((s, i) => s + (i.to - i.from), 0);
-    const netMin = Math.max(0, bruttoMin - totalBreak);
-    total += netMin / 60;
-  }
-  return Math.round(total * 100) / 100;
-}
-
-function entryTooltipHtml(e) {
-  const rv = e.has_regie || 0;
-  const regieText = rv === 0 ? 'Nein' : rv === 1 ? ('Ja – ' + esc(e.regie_user_name || '')) : REGIE_LABELS[rv] || 'Ja';
-  const lines = [
-    `<strong>${esc(e.project_name || e.project_text || 'Kein Projekt')}</strong>`,
-    `Zeit: ${esc(e.time_from)} - ${esc(e.time_to)} (${fmtH(e.net_hours)} netto)`,
-    e.break_minutes ? `Pause: ${e.break_minutes} min` : '',
-    e.address ? `Ort: ${esc(e.address)}` : '',
-    e.client ? `Kunde: ${esc(e.client)}` : '',
-    e.description ? `Beschreibung: ${esc(e.description)}` : '',
-    `Regie: ${regieText}`,
-    e.user_name ? `Mitarbeiter: ${esc(e.user_name)}` : '',
-  ];
-  return lines.filter(l => l).join('<br>');
-}
-
-function planEntryTooltipHtml(e) {
-  const lines = [
-    `<strong>${esc(e.project_name || e.project_text || 'Kein Projekt')}</strong>`,
-    `Zeit: ${esc(e.time_from)} - ${esc(e.time_to)}`,
-    e.client ? `Kunde: ${esc(e.client)}` : '',
-    e.address ? `Ort: ${esc(e.address)}` : '',
-    e.description ? `Beschreibung: ${esc(e.description)}` : '',
-    (e.assigned && e.assigned.length) ? `Mitarbeiter: ${e.assigned.map(a => esc(a.user_name)).join(', ')}` : '',
-    e.created_by_name ? `Erstellt von: ${esc(e.created_by_name)}` : '',
-  ];
-  return lines.filter(l => l).join('<br>');
-}
 
 // Globaler Tooltip
 let tooltipEl = null;
@@ -735,13 +652,6 @@ function attachLongPressTooltip(el, htmlFor) {
   }, { passive: true });
   el.addEventListener('touchend', stop, { passive: true });
   el.addEventListener('touchcancel', () => { stop(); _lpKlickSperren = false; }, { passive: true });
-}
-
-function regieHtmlBadge(entry, extraStyle) {
-  const v = entry.has_regie || 0;
-  if (v === 0) return `<span class="regie-badge regie-no"${extraStyle ? ' style="' + extraStyle + '"' : ''}>&#10008; Nein</span>`;
-  if (v === 1) return `<span class="regie-badge regie-yes"${extraStyle ? ' style="' + extraStyle + '"' : ''}>&#10004; ${esc(entry.regie_user_name || '')}</span>`;
-  return `<span class="regie-badge regie-yes"${extraStyle ? ' style="' + extraStyle + '"' : ''}>&#10004; ${REGIE_LABELS[v] || ''}</span>`;
 }
 
 // --- Navigation: Dienst-/App-Auswahl statt fester Google-Maps-Bindung ---
@@ -988,14 +898,6 @@ function formatDateISO(date) {
   return `${y}-${m}-${d}`;
 }
 
-function calcNetHours(from, to, brk) {
-  if (!from || !to) return 0;
-  const [fh, fm] = from.split(':').map(Number);
-  const [th, tm] = to.split(':').map(Number);
-  const mins = (th * 60 + tm) - (fh * 60 + fm) - (brk || 0);
-  return Math.max(0, Math.round(mins / 60 * 100) / 100);
-}
-
 function getWeekRange(date) {
   const d = new Date(date);
   const day = d.getDay();
@@ -1014,21 +916,8 @@ function getMonthRange(date) {
   return { from: formatDateISO(first), to: formatDateISO(last) };
 }
 
-function countWeekdays(from, to) {
-  let count = 0;
-  const s = new Date(from);
-  const e = new Date(to);
-  const c = new Date(s);
-  while (c <= e) {
-    const day = c.getDay();
-    if (day !== 0 && day !== 6) count++;
-    c.setDate(c.getDate() + 1);
-  }
-  return count;
-}
-
 function roleName(role) {
-  const map = { admin: 'Administrator', chef: 'Chef', buchhalter: 'Buchhalter', mitarbeiter: 'Mitarbeiter' };
+  const map = { admin: 'Administrator', leitung: 'Leitung', betreuer: 'Betreuer/in', eltern: 'Eltern' };
   return map[role] || role;
 }
 
@@ -1152,116 +1041,34 @@ async function avatarStandLaden() {
 const PALETTE = ['#4f46e5','#059669','#d97706','#dc2626','#7c3aed','#2563eb','#db2777','#65a30d','#0891b2','#ea580c','#6d28d9','#0d9488'];
 function colorFor(id, fallback) { return id ? PALETTE[(id - 1) % PALETTE.length] : (fallback || '#64748b'); }
 
-// Timeline-Konstanten
-const TL_HOUR_PX = 50;
-const TL_START_HOUR = 0;
-const TL_END_HOUR = 24;
-const TL_SCROLL_TO_HOUR = 6; // Scroll-Position: 6 Uhr oben sichtbar
-// Luft unter der letzten Stundenmarke. Die Marke sitzt MITTIG auf ihrer Linie
-// (`.tl-hour-label { transform: translateY(-50%) }`), also ragt die unterste um ihre halbe Hoehe
-// ueber das Raster hinaus — dazu die Linie selbst. Ohne diese Luft scrollte der Kasten um 5 px,
-// obwohl der ganze Tag hineinpasst: ein Wischweg, der nichts zeigt.
-const TL_UNTEN_PX = 8;
 
-function isChefOrAdmin() {
-  return S.user && (S.user.role === 'admin' || S.user.role === 'leitung');
-}
+// ── Wer darf was ─────────────────────────────────────────────────────────────────────────────
+// Spiegel von rechte.js auf dem Server. Die Oberfläche entscheidet damit nur, was sie ZEIGT —
+// verboten wird auf dem Server. Neue Frage → dort UND hier, mit demselben Namen.
+function istTeam() { return !!S.user && ['admin', 'leitung', 'betreuer'].includes(S.user.role); }
+function istLeitung() { return !!S.user && ['admin', 'leitung'].includes(S.user.role); }
+function istEltern() { return !!S.user && S.user.role === 'eltern'; }
+function isAdmin() { return !!S.user && S.user.role === 'admin'; }
+// Einzelrechte: Leitung und Admin haben sie über die Rolle, Betreuer per Haken
+function _mitRecht(spalte) { return istLeitung() || (!!S.user && S.user.role === 'betreuer' && !!S.user[spalte]); }
+function darfAushang() { return _mitRecht('can_bulletin'); }
+function darfTermine() { return _mitRecht('can_termine'); }
+function darfHochladen() { return _mitRecht('can_upload'); }
+function darfKinder() { return _mitRecht('can_kinder'); }
+function canSeeSettings() { return istLeitung(); }
 
-// Darf offene Bestellungen abschliessen: per Rolle (Admin/Chef/Buchhalter) oder per Einzelrecht.
-// Gegenstueck zu bestellrecht.js auf dem Server — die Oberflaeche entscheidet damit nur, was sie
-// ZEIGT; verboten wird serverseitig.
-function darfBestellen() {
-  if (!S.user) return false;
-  return ['admin', 'leitung', 'buchhalter'].includes(S.user.role) || !!S.user.can_order;
+// Werte des Betriebs holen (einmal je Sitzung): übliche Betreuungszeit, Uhrzeit der Erinnerung — und fürs
+// Team die Auswahllisten für Einwilligungen und Vorrat. Bei Netzproblemen gelten die Vorgaben des Servers.
+const BETRIEB_RUECKFALL = { name: '', betreuung_von: '07:30', betreuung_bis: '15:00', erinnerung_uhrzeit: '18:00', bundesland: '', einwilligungen: [], vorrat_vorschlaege: [] };
+async function ladeBetrieb(frisch) {
+  if (S.betrieb && !frisch) return S.betrieb;
+  try {
+    const d = await api('GET', '/api/settings/betrieb');
+    S.betrieb = { ...BETRIEB_RUECKFALL, ...((d && d.betrieb) || {}) };
+  } catch (_) { S.betrieb = S.betrieb || BETRIEB_RUECKFALL; }
+  return S.betrieb;
 }
-
-// Darf das Produktverzeichnis PFLEGEN (umbenennen, Kategorie wechseln, Barcodes umhaengen,
-// zusammenfuehren, loeschen): per Rolle (Admin/Chef) oder per Einzelrecht. Der Buchhalter ist hier
-// bewusst NICHT dabei — anders als beim Bestellen. Gegenstueck zu produktrecht.js auf dem Server;
-// verboten wird dort, hier wird nur ein-/ausgeblendet.
-//
-// EINLERNEN ist ein eigenes, kleineres Recht — siehe darfArtikelEinlernen() darunter.
-function darfProduktePflegen() {
-  if (!S.user) return false;
-  return ['admin', 'leitung'].includes(S.user.role) || !!S.user.can_products_edit;
-}
-
-// Darf am Regal neue Artikel/Barcodes EINLERNEN. Gegenstueck zu barcoderecht.js; wie oben gilt:
-// verboten wird auf dem Server, hier wird nur ein-/ausgeblendet.
-//
-// Wer PFLEGEN darf, darf auch einlernen — sonst duerfte er im Produktverzeichnis Barcodes
-// anlernen, am Regal aber nicht. Der Buchhalter braucht auch hier das Haekchen.
-function darfArtikelEinlernen() {
-  if (!S.user) return false;
-  if (darfProduktePflegen()) return true;
-  return !!S.user.can_products_add;
-}
-
-function canManageProjects() {
-  return S.user && (S.user.role === 'admin' || S.user.role === 'leitung');
-}
-
-function canManageUsers() {
-  return isChefOrAdmin();
-}
-
-function canViewAll() {
-  return S.user && S.user.role !== 'betreuer';
-}
-
-function canSeeSettings() {
-  return isChefOrAdmin();
-}
-
-function canCreateEntries() {
-  return S.user != null;
-}
-
-function isAdmin() {
-  return S.user && S.user.role === 'admin';
-}
-
-function canEditPlanning() {
-  return isChefOrAdmin() || (S.user && S.user.can_plan);
-}
-
-// Darf ALLE verplanen (Chef/Admin oder „alle"-Recht). Self-Planer (nur can_plan) → false.
-function canPlanAll() {
-  return isChefOrAdmin() || (S.user && S.user.can_plan_all);
-}
-
-// Darf diesen konkreten Planungseintrag bearbeiten/löschen: „alle"-Planer immer; Self-Planer nur, wenn er
-// selbst zugewiesen ist (Backend regelt Ausklinken/Aufteilen bei geteilten Einträgen).
-function canEditEntry(e) {
-  if (canPlanAll()) return true;
-  if (!(S.user && S.user.can_plan)) return false;
-  return !!(e && e.assigned_users && e.assigned_users.some(a => a.user_id === S.user.id));
-}
-
-function canEditBulletin() {
-  return isChefOrAdmin() || (S.user && S.user.can_bulletin);
-}
-
-// Filtere Admin-User aus Listen (Admin taucht nirgends als Mitarbeiter auf).
-// Enthält auch ausgestellte (inaktive) Mitarbeiter — wichtig für Historien-Filter (Statistik/PDF).
-function getWorkerUsers() {
-  return S.users.filter(u => u.role !== 'admin');
-}
-// Nur aktive Mitarbeiter — für Picker neuer Arbeit (neue Einträge, neue Planung).
-function getActiveWorkerUsers() {
-  return getWorkerUsers().filter(u => u.active !== 0);
-}
-// Anzeigename mit Kennzeichnung ausgestellter Mitarbeiter.
-function workerLabel(u) {
-  return esc(u.name) + (u.active === 0 ? ' (ausgestellt)' : '');
-}
-// War der Mitarbeiter im Zeitraum [from,to] (irgendwann) angestellt? Nutzt user.employment ([{s,e}]).
-// Ohne Employment-Daten (alter Server/Stand) -> true, damit nichts faelschlich verschwindet.
-function employedInRange(user, from, to) {
-  const periods = user && user.employment;
-  if (!Array.isArray(periods) || periods.length === 0) return true;
-  return periods.some(p => p.s <= to && (!p.e || p.e >= from));
-}
+function betriebJetzt() { return S.betrieb || BETRIEB_RUECKFALL; }
 
 let _letzteMeldung = 0;   // wann zuletzt etwas eingeblendet wurde (siehe Entwurfs-Hinweis)
 // Rohe Programm- und Netzfehler, die sonst wörtlich in einer Meldung landeten (R9). Viele Stellen
@@ -1608,69 +1415,11 @@ function promptModal(message, opts = {}) {
 // sonst wäre die Vorbelegung für Mitarbeiter falsch.
 // Bei Netzproblemen gelten dieselben Rückfallwerte wie im Backend (07:00 / 8 h / 30 min), damit die
 // Vorbelegung nie leer bleibt.
-const ARBEITSZEIT_RUECKFALL = { work_start_default: '07:00', work_hours_per_day: 8, break_minutes_default: 30 };
-async function ladeArbeitszeit() {
-  if (S.arbeitszeit) return S.arbeitszeit;
-  try {
-    const d = await api('GET', '/api/settings/arbeitszeit');
-    S.arbeitszeit = (d && d.arbeitszeit) || ARBEITSZEIT_RUECKFALL;
-  } catch (_) { S.arbeitszeit = ARBEITSZEIT_RUECKFALL; }
-  return S.arbeitszeit;
-}
-function arbeitszeitJetzt() { return S.arbeitszeit || ARBEITSZEIT_RUECKFALL; }
 
-// Die persoenlichen Warn-Schalter — einmal je Sitzung, wie die Firmenwerte darueber.
-// Faellt der Abruf aus, bleibt S.warnungen null und es gilt ALLES AN: Eine Warnung darf nie
-// verschwinden, weil eine Abfrage gescheitert ist.
-async function ladeWarnungen() {
-  if (S.warnungen) return S.warnungen;
-  try {
-    const d = await api('GET', '/api/users/warnungen');
-    if (d) S.warnungen = { pausen: d.pausen !== false, arbeitszeit: d.arbeitszeit !== false, ruhezeit: d.ruhezeit !== false };
-  } catch (_) { /* alles an */ }
-  return S.warnungen;
-}
-
-// ── Abrechnungs-Abschluss ────────────────────────────────────────────────────────────────────
-// Der Stichtag, bis zu dem alles abgerechnet und damit schreibgeschützt ist (null = nichts
-// abgeschlossen, dann verhält sich die App wie vorher).
-//
-// Die Anzeige ist NUR Höflichkeit — gesperrt wird serverseitig. Ein ausgegrauter Knopf ist keine
-// Sperre; deshalb ist es auch unkritisch, wenn dieser Wert einmal veraltet ist.
-async function ladeAbschluss(frisch) {
-  if (S.abschluss && !frisch) return S.abschluss;
-  try {
-    const d = await api('GET', '/api/closure');
-    S.abschluss = d || { bis: null, perioden: [] };
-  } catch (_) { S.abschluss = { bis: null, perioden: [] }; }
-  return S.abschluss;
-}
-function abgerechnetBisJetzt() { return (S.abschluss && S.abschluss.bis) || null; }
-function istAbgerechnet(datum) {
-  const bis = abgerechnetBisJetzt();
-  return !!(bis && datum && String(datum).slice(0, 10) <= bis);
-}
 // „2026-06-30" → „30.06.2026"
 function datumDe(iso) {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso || ''));
   return m ? `${m[3]}.${m[2]}.${m[1]}` : String(iso || '');
-}
-const ABGERECHNET_HINWEIS = (bis) =>
-  `Dieser Zeitraum ist abgerechnet (bis ${datumDe(bis)}) und kann nicht mehr geändert werden.`;
-
-// Standard-Tagesspanne aus den Firmenvorgaben: von = Arbeitsbeginn, bis = Beginn + Arbeitszeit + Pause.
-// Mit den Vorgabewerten kommt genau 07:00–15:30 / 30 min heraus — also exakt das, was bisher fest
-// im Code stand.
-function standardTag() {
-  const a = arbeitszeitJetzt();
-  const [h, m] = String(a.work_start_default).split(':').map(Number);
-  const startMin = h * 60 + m;
-  const endeMin = startMin + Math.round(Number(a.work_hours_per_day) * 60) + Number(a.break_minutes_default);
-  const fmt = (min) => {
-    const g = ((min % 1440) + 1440) % 1440;                 // über Mitternacht hinaus umbrechen
-    return String(Math.floor(g / 60)).padStart(2, '0') + ':' + String(g % 60).padStart(2, '0');
-  };
-  return { von: fmt(startMin), bis: fmt(endeMin), pause: Number(a.break_minutes_default) };
 }
 
 // --- Meldung angetippt: hinspringen und hervorheben (29.09.2026) ---------------------------------------
@@ -1680,23 +1429,16 @@ function standardTag() {
 // hin und hebt kurz hervor. Vorher landete man nur im Menü (und bei einer Erinnerung auf „heute").
 function zielVormerken(ziel) {
   if (!ziel || !ziel.art) return;
-  const id = Number(ziel.id);
-  if (ziel.art === 'notiz') S._notizZiel = id;
-  else if (ziel.art === 'projekt') S._projektZiel = id;
-  else if (ziel.art === 'aushang') S._aushangZiel = id;
-  else if (ziel.art === 'bestellung') S._bestellungZiel = id;
-  else if (ziel.art === 'meldung') {
-    S._meldungZiel = id;
-    if (typeof _mldAnsicht !== 'undefined') _mldAnsicht = 'offen';   // erst im Board suchen, dann in der History
-  }
-  else if (ziel.art === 'abwesenheit') {
-    S._abwesenheitZiel = id;
-    if (typeof _absTab !== 'undefined') _absTab = 'list';   // die Karte steht nur in der Liste
-  } else if (ziel.art === 'termin') {
-    S._planungZiel = id;
-    S.planningView = 'day';
-    if (ziel.datum) S.planningDate = new Date(ziel.datum + 'T12:00:00');
-  }
+  // EIN Merker für alle Seiten: { art, id, datum }. Die Seite, die ihn brauchen kann, nimmt ihn sich beim
+  // Zeichnen (zielNehmen) — hinspringen, hervorheben, und er ist verbraucht.
+  S._ziel = { art: String(ziel.art), id: Number(ziel.id) || null, datum: ziel.datum || null };
+}
+// Den Merker abholen, wenn er zu dieser Seite passt (sonst bleibt er liegen)
+function zielNehmen(...arten) {
+  const z = S._ziel;
+  if (!z || !arten.includes(z.art)) return null;
+  S._ziel = null;
+  return z;
 }
 // Vom Service Worker (sw-register.js) und beim Start aus ?meldung= (app-8). Nicht angemeldet: Das Ziel
 // überlebt die Anmeldung (S._nachAnmeldung) — vorher sprang die App danach auf die Willkommensseite.
@@ -1723,7 +1465,7 @@ function navigate(hash) {
 }
 
 function getRoute() {
-  return window.location.hash.slice(1) || '/welcome';
+  return window.location.hash.slice(1) || '/start';
 }
 
 // --- Neu zeichnen nur auf der eigenen Seite (R23) -------------------------------------------------
@@ -1736,13 +1478,11 @@ function getRoute() {
 // Adresse noch gilt — sonst lässt sie die neue Seite in Ruhe. Auch künftige Knöpfe sind damit erfasst.
 // Teil-Zeichner, die in die ganze Seite schreiben, gehören zu ihrer Seite.
 // Jede Seite, die seiteWaehlen() aufruft, MUSS in SEITEN stehen — tests/neuzeichnen-ui.js prüft das.
-const SEITEN = ['renderWelcome', 'renderDashboard', 'renderKonto', 'renderEntryForm', 'renderUsers', 'renderProjects',
-  'renderSettings', 'renderAudit', 'renderDeletedEntries', 'renderDeletedAbsences', 'renderDeletedProjects',
-  'renderDeletedUsers', 'renderDocuments', 'renderPdfExport', 'renderStatistics', 'renderPlanning', 'renderPlanningForm',
-  'renderProdukte', 'renderTools', 'renderOrders', 'renderMeldungen', 'renderNotizen', 'renderNotizEditor', 'renderAbsences',
-  'renderAbsenceType', 'renderBulletin', 'renderBulletinForm', 'renderKollegen', 'renderKollege'];
-const SEITEN_TEILE = { renderDashboardContent: 'renderDashboard', renderPlanningContent: 'renderPlanning',
-  renderStatisticsContent: 'renderStatistics', renderProjectForm: 'renderProjects' };
+const SEITEN = ['renderStart', 'renderHeute', 'renderKinder', 'renderKind', 'renderFamilien', 'renderKalender', 'renderAbwesenheit',
+  'renderNachrichten', 'renderFaden', 'renderVorrat', 'renderTagesnotizen', 'renderNachweis', 'renderBulletin', 'renderBulletinForm',
+  'renderNotizen', 'renderNotizEditor', 'renderDocuments', 'renderKontakte', 'renderTeam', 'renderKonto', 'renderSettings', 'renderAudit',
+  'renderPapierkorb'];
+const SEITEN_TEILE = {};
 let _imRouter = false;
 const _geoeffnetFuer = {};
 function seitenWachenEinrichten() {
@@ -2085,15 +1825,6 @@ function suchAuswahl(sel, opt = {}) {
   sel._suchAuswahl = { schliessen, feld };
   anzeigen();
 }
-// Projekt-Auswahl: sucht auch im Kunden und in der Adresse, zeigt den Kunden klein daneben
-function projektAuswahl(sel, freitext, projekte) {
-  const finde = (v) => (projekte || S.projects || []).find(p => String(p.id) === String(v));
-  suchAuswahl(sel, {
-    freitext,
-    suchtext: (v) => { const p = finde(v); return p ? [p.client, p.address].filter(Boolean).join(' ') : ''; },
-    nebentext: (v) => { const p = finde(v); return p && p.client ? p.client : ''; },
-  });
-}
 
 // ================================================================
 // Entwurfs-Sicherung fuer Formulare (B4)
@@ -2324,56 +2055,35 @@ function seiteWaehlen() {
   // Sicherheit — die verlaesslich sperrende Pruefung sitzt serverseitig in middleware/auth.js.
   if (S.zweiFaktor && S.zweiFaktor.einrichtung_noetig && route !== '/konto') { renderKonto(); return; }
   if (route === '/konto') { renderKonto(); return; }
-  // Alte Adresse der Benachrichtigungen: Die Karte ist nach „Mein Konto" gewandert. Wer sie noch
-  // als Lesezeichen hat oder aus einer alten Meldung kommt, landet dort — statt im Nichts.
-  if (route === '/notifications') { navigate('/konto'); return; }
-  if (route.startsWith('/entry/new')) renderEntryForm();
-  else if (route.startsWith('/entry/continue/')) renderEntryForm(null, route.split('/').pop());
-  else if (route.startsWith('/entry/from-project/')) renderEntryForm(null, null, null, route.split('/').pop());
-  else if (route.startsWith('/entry/')) renderEntryForm(route.split('/').pop());
-  else if (route === '/users') renderUsers();
-  else if (route === '/projects') renderProjects();
-  else if (route === '/settings') renderSettings();
-  else if (route === '/audit') renderAudit();
-  else if (route === '/deleted-entries') renderDeletedEntries();
-  else if (route === '/deleted-absences') renderDeletedAbsences();
-  else if (route === '/documents' || route.startsWith('/documents/')) renderDocuments();
-  // Fuer Mitarbeiter ist der PDF-Download nach „Mein Konto" gezogen. Alte Lesezeichen und
-  // Verweise landen dort statt im Nichts — wie bei #/notifications.
-  else if (route === '/pdf' && !canViewAll()) { navigate('/konto'); return; }
-  else if (route === '/pdf') renderPdfExport();
-  else if (route === '/statistics') renderStatistics();
-  else if (route === '/planning') renderPlanning();
-  else if (route === '/planning/new') renderPlanningForm();
-  else if (route.startsWith('/planning/edit-group/')) renderPlanningForm(null, null, route.split('/').pop());
-  else if (route.startsWith('/planning/edit/')) renderPlanningForm(route.split('/').pop());
-  else if (route.startsWith('/planning/replan/')) renderPlanningForm(null, route.split('/').pop());
-  else if (route.startsWith('/planning/accept/')) renderEntryForm(null, null, route.split('/').pop());
-  else if (route.startsWith('/planning/from-project/')) renderPlanningForm(null, null, null, route.split('/').pop());
-  else if (route.startsWith('/entry/from-project/')) renderEntryForm(null, null, null, route.split('/').pop());
-  else if (route === '/produkte') renderProdukte();
-  // Tiefer Verweis aus den Bestellungen: „Grosshaendler-Infos bearbeiten" springt direkt auf
-  // das Produkt und klappt es auf.
-  else if (route.startsWith('/produkte/')) renderProdukte(route.split('/').pop());
-  else if (route === '/tools') renderTools();
-  else if (route === '/orders') renderOrders();
-  else if (route === '/meldungen') renderMeldungen();
-  else if (route === '/notes') renderNotizen();
-  else if (route.startsWith('/notes/')) renderNotizEditor(route.split('/').pop());
-  else if (route === '/kollegen') renderKollegen();
-  else if (route.startsWith('/kollegen/')) renderKollege(route.split('/')[2]);
-  // Projektnotiz: dieselbe Live-Notiz, erreichbar über das Projekt (legt sie beim ersten Öffnen an)
-  else if (/^\/projects\/\d+\/notiz$/.test(route)) renderNotizEditor(null, { projektId: route.split('/')[2] });
-  else if (route === '/absences') renderAbsences();
-  else if (route.startsWith('/absences/')) renderAbsenceType(route.split('/')[2]);
+  const teil = route.split('/');   // '/kinder/7' → ['', 'kinder', '7']
+  // Seiten des Teams: Eltern, die eine solche Adresse aufrufen (altes Lesezeichen, geteilter Link), landen auf
+  // der Startseite. Das ist Bequemlichkeit — die Sperre selbst sitzt auf dem Server.
+  const nurTeam = ['heute', 'familien', 'notes', 'team', 'settings', 'audit', 'papierkorb'];
+  if (nurTeam.includes(teil[1]) && !istTeam()) { renderStart(); return; }
+  if (route === '/start') renderStart();
+  else if (teil[1] === 'heute') renderHeute(teil[2]);
+  else if (route === '/kinder') renderKinder();
+  else if (teil[1] === 'kinder') renderKind(teil[2]);
+  else if (route === '/familien') renderFamilien();
+  else if (route === '/kalender') renderKalender();
+  else if (route === '/abwesenheit') renderAbwesenheit();
+  else if (route === '/nachrichten') renderNachrichten();
+  else if (teil[1] === 'nachrichten') renderFaden(teil[2]);
+  else if (route === '/vorrat') renderVorrat();
+  else if (route === '/tagesnotizen') renderTagesnotizen();
+  else if (route === '/nachweis') renderNachweis();
   else if (route === '/bulletin') renderBulletin();
   else if (route === '/bulletin/new') renderBulletinForm();
-  else if (route.startsWith('/bulletin/edit/')) renderBulletinForm(route.split('/').pop());
-  else if (route === '/welcome') renderWelcome();
-  else if (route === '/deleted-projects') renderDeletedProjects();
-  else if (route === '/deleted-users') renderDeletedUsers();
-  else if (route === '/' || route === '/dashboard') renderDashboard();
-  else renderWelcome();
+  else if (route.startsWith('/bulletin/edit/')) renderBulletinForm(teil[3]);
+  else if (route === '/notes') renderNotizen();
+  else if (teil[1] === 'notes') renderNotizEditor(teil[2]);
+  else if (route === '/documents' || teil[1] === 'documents') renderDocuments();
+  else if (route === '/kontakte') renderKontakte();
+  else if (route === '/team') renderTeam();
+  else if (route === '/settings') renderSettings();
+  else if (route === '/audit') renderAudit();
+  else if (route === '/papierkorb') renderPapierkorb();
+  else renderStart();
 }
 
 
@@ -2408,7 +2118,7 @@ function erinnerungEintraegeHtml(liste, opts) {
       </li>`; }).join('')}</ul>`;
 }
 
-// Formular: Datum (mit „morgen / in 1 Woche / in 4 Wochen"), Uhrzeit (Arbeitsbeginn der Firma), Hinweis.
+// Formular: Datum (mit „morgen / in 1 Woche / in 4 Wochen"), Uhrzeit (Beginn der Betreuung), Hinweis.
 // opts: { e (zum Ändern), kontext, erklaerung, platzhalter, senden(body) → api-Ergebnis mit `erinnerungen` }.
 // Liefert die neue Liste der eigenen Erinnerungen — oder null (abgebrochen).
 function erinnerungFormular(opts) {
@@ -2426,7 +2136,7 @@ function erinnerungFormular(opts) {
           <div class="erinnerung-schnell" role="group" aria-label="Schnellauswahl">
             ${[[1, 'morgen'], [7, 'in 1 Woche'], [28, 'in 4 Wochen']].map(([n, t]) => `<button type="button" class="btn btn-xs btn-outline" data-tage="${n}">${t}</button>`).join('')}
           </div>
-          <label>Um <input id="ef-uhr" type="time" class="form-control" value="${esc(e ? e.um.slice(11, 16) : (arbeitszeitJetzt().work_start_default || '07:00'))}"></label>
+          <label>Um <input id="ef-uhr" type="time" class="form-control" value="${esc(e ? e.um.slice(11, 16) : (betriebJetzt().betreuung_von || '07:30'))}"></label>
           <label>Hinweis (freiwillig)
             <input id="ef-hinweis" class="form-control" maxlength="200" placeholder="${esc(opts.platzhalter || '')}" value="${esc(e && e.hinweis ? e.hinweis : '')}"></label>
           ${opts.erklaerung ? `<p class="erinnerung-erklaerung">${esc(opts.erklaerung)}</p>` : ''}
