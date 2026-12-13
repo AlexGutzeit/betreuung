@@ -128,6 +128,7 @@ router.get('/meine-daten', authenticate, (req, res) => {
   } else {
     // body_delta = dieselbe Notiz mit Formatierung (fett, Listen, Zeichnungen); das Binärdokument der Live-Bearbeitung bleibt draußen
     aus.notizen = alle('SELECT title, body, body_delta, created_at, updated_at FROM notes WHERE user_id = ?', uid);
+    aus.meine_erinnerungen_an_notizen = alle('SELECT e.*, n.title AS notiz FROM notiz_erinnerungen e LEFT JOIN notes n ON n.id = e.note_id WHERE e.user_id = ? ORDER BY e.um', uid);
     aus.geteilte_notizen = alle('SELECT n.title, s.permission, s.created_at FROM note_shares s JOIN notes n ON n.id = s.note_id WHERE s.user_id = ?', uid);
     aus.aushaenge = alle('SELECT title, text, created_at FROM bulletin_entries WHERE created_by = ?', uid);
     aus.nachrichten = alle('SELECT familie_id, text, created_at FROM nachrichten WHERE von_user = ? AND deleted_at IS NULL ORDER BY id', uid);

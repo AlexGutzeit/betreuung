@@ -74,7 +74,7 @@ function computeBadgeCounts(db, user) {
   }
 
   // ── Notizen (nur Team): geteilte Notizen, die jemand anderes geändert hat; Angebote; eigene Erinnerungen
-  let notes = 0;
+  let notes = 0, notizErinnerungen = 0;
   if (team) {
     const seit = getSeenAt(db, uid, 'notes');
     // Eine Notiz, die man selbst offen hatte, während andere geschrieben haben, zählt nicht als neu:
@@ -89,11 +89,13 @@ function computeBadgeCounts(db, user) {
         JOIN note_shares ns ON ns.note_id = n.id AND ns.user_id = ?
         WHERE (n.updated_at > ? AND (n.updated_by_gast IS NOT NULL OR COALESCE(n.updated_by, n.user_id) != ?) AND ${NICHT_LIVE_GESEHEN}) OR ns.created_at > ?
       )`).get(uid, seit, uid, uid, uid, seit, uid, uid, seit).n
-      + db.prepare("SELECT COUNT(*) AS n FROM note_offers WHERE to_user_id = ? AND status = 'pending'").get(uid).n
-      + db.prepare('SELECT COUNT(*) AS n FROM notiz_erinnerungen WHERE user_id = ? AND stand = ? AND stand_am > ?').get(uid, 'ausgeloest', seit).n;
+      + db.prepare("SELECT COUNT(*) AS n FROM note_offers WHERE to_user_id = ? AND status = 'pending'").get(uid).n;
+    // Gekommene eigene Erinnerungen zählen am Notizen-Menü mit; einzeln ausgewiesen, damit man sie unterscheiden kann
+    notizErinnerungen = db.prepare('SELECT COUNT(*) AS n FROM notiz_erinnerungen WHERE user_id = ? AND stand = ? AND stand_am > ?').get(uid, 'ausgeloest', seit).n;
+    notes += notizErinnerungen;
   }
 
-  return { bulletin, bestaetigen, nachrichten: nachr, abwesenheit, heute: heuteOffen, vorrat, tagesnotiz, notes };
+  return { bulletin, bestaetigen, nachrichten: nachr, abwesenheit, heute: heuteOffen, vorrat, tagesnotiz, notes, notizErinnerungen };
 }
 
 router.get('/', authenticate, (req, res) => {

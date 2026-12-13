@@ -106,14 +106,14 @@ function req(m, p, t, b) {
     await O.click('.notiz-erinnerungen-dialog [data-act="erinnern"]');
     await O.waitForSelector('.erinnerung-form #ef-datum'); await sleep(300);
     const vorbelegt = await O.evaluate(() => [document.getElementById('ef-datum').value, document.getElementById('ef-uhr').value]);
-    ok('Formular: morgen, um den Arbeitsbeginn (07:00)', vorbelegt[0] === plus(HEUTE, 1) && vorbelegt[1] === '07:00', JSON.stringify(vorbelegt));
+    ok('Formular: morgen, zum üblichen Beginn der Betreuung (07:30)', vorbelegt[0] === plus(HEUTE, 1) && vorbelegt[1] === '07:30', JSON.stringify(vorbelegt));
     await O.click('.erinnerung-form [data-tage="28"]');
     await O.type('#ef-hinweis', 'Angebot bis Freitag fertig');
     await O.click('.erinnerung-form [data-act="ok"]'); await sleep(900);
     let e = await eintraege(O);
-    ok('gestellt: steht im Dialog mit Zeit und Hinweis', e.length === 1 && e[0].includes(umText(plus(HEUTE, 28), '07:00')) && e[0].includes('Angebot bis Freitag fertig'), JSON.stringify(e));
+    ok('gestellt: steht im Dialog mit Zeit und Hinweis', e.length === 1 && e[0].includes(umText(plus(HEUTE, 28), '07:30')) && e[0].includes('Angebot bis Freitag fertig'), JSON.stringify(e));
     await O.click('.notiz-erinnerungen-dialog [data-act="zu"]'); await sleep(400);
-    ok('unter dem Titel: „🔔 Deine Erinnerung: …"', (await zeile(O)) === '🔔 Deine Erinnerung: ' + umText(plus(HEUTE, 28), '07:00'), await zeile(O));
+    ok('unter dem Titel: „🔔 Deine Erinnerung: …"', (await zeile(O)) === '🔔 Deine Erinnerung: ' + umText(plus(HEUTE, 28), '07:30'), await zeile(O));
     await O.click('#notiz-erinnerung-zeile');
     await O.waitForSelector('.notiz-erinnerungen-dialog .erinnerung-eintrag'); await sleep(300);
     await O.click('.notiz-erinnerungen-dialog [data-e="aendern"]');
@@ -145,7 +145,7 @@ function req(m, p, t, b) {
     await O.click('.erinnerung-form [data-act="ok"]'); await sleep(900);
     await O.click('.notiz-erinnerungen-dialog [data-act="zu"]');
     await O.waitForFunction((id) => !!document.querySelector(`.note-card[data-id="${id}"] .note-erinnerung`), { timeout: 8000 }, n2).catch(() => {});
-    ok('… gestellt und geschlossen: die Karte zeigt sie gleich, ohne Neuladen', (await kartenZeile(O, n2)) === '🔔 ' + umText(plus(HEUTE, 7), '07:00'), await kartenZeile(O, n2));
+    ok('… gestellt und geschlossen: die Karte zeigt sie gleich, ohne Neuladen', (await kartenZeile(O, n2)) === '🔔 ' + umText(plus(HEUTE, 7), '07:30'), await kartenZeile(O, n2));
 
     console.log('C · Leserin');
     // Lenas Erinnerung zur nächsten (sicher noch kommenden) Minute — ERST JETZT, direkt vor der Prüfung, dass sie noch

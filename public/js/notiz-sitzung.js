@@ -223,7 +223,7 @@ function notizErinnerungenDialog(id, opts = {}) {
     if (text) { geaendert = true; toast(text, 'success'); }
   };
   overlay.querySelector('[data-act="erinnern"]').addEventListener('click', async () => {
-    await ladeArbeitszeit();
+    await ladeBetrieb();
     const l = await formular(null);
     if (l) zeigen(l, 'Erinnerung gestellt.');
   });

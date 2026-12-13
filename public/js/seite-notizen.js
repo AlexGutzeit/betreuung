@@ -176,8 +176,9 @@ async function renderNotizen() {
     viewStateSave();
   }
   // Aus einer Meldung gekommen: zu dieser Notiz (oder dem Angebot dazu) und hervorheben (29.09.2026)
-  if (S._notizZiel != null) {
-    const id = S._notizZiel; S._notizZiel = null;
+  const notizZiel = zielNehmen('notiz');
+  if (notizZiel && notizZiel.id) {
+    const id = notizZiel.id;
     hervorheben(mainEl.querySelector(`.note-card[data-id="${id}"]`) || mainEl.querySelector(`.note-offer-item[data-note-id="${id}"]`));
   }
 }
@@ -305,7 +306,7 @@ function bindNoteEvents() {
     btn.addEventListener('click', async (e) => {
       e.stopPropagation();
       const n = _notizen.find(x => x.id === Number(btn.dataset.id));
-      await ladeArbeitszeit();
+      await ladeBetrieb();
       notizErinnerungenDialog(Number(btn.dataset.id), { titel: n ? n.title : '', nachAenderung: () => notizenAuffrischen() });
     });
   });

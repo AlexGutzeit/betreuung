@@ -2,8 +2,8 @@
 //
 // Alex: „Was bringt mir eine Notiz ‚Arbeit muss bis zum $Datum erledigt sein', wenn ich die Notiz verlasse und
 // gleich vergesse?" Erinnerung am Datum um Uhrzeit, jeder für sich, Push über den Schalter „Notizen".
-// Entschieden: stellen darf jeder, der die Notiz sehen kann (auch nur lesend, bei Projektnotizen alle Leser);
-// nur die ganze Notiz. Klick auf die Push → Notizen, Notiz hervorgehoben (Projektnotiz → Auftrag).
+// Entschieden: stellen darf jeder, der die Notiz sehen kann (auch nur lesend); nur die ganze Notiz.
+// Klick auf die Push → Notizen, Notiz hervorgehoben.
 // Kann man die Notiz zur Zeit nicht sehen, verfällt die Erinnerung; gelöschte Notiz → Erinnerungen weg.
 // Der Zeitplaner (faelligePruefen) läuft mit GESTELLTER Uhr, die nur vorwärts geht.
 //
@@ -28,9 +28,8 @@ const express = require('express');
 const { initDatabase, getDb } = require('../database/init');
 const N = require('../notiz-erinnerungen');
 const { umText } = require('../erinnerungen');
-const R = require('../meldung-regeln');
+const B = require('../betreuung');
 const reste = require('../reste');
-const { buildSummaryText } = require('../scheduler');
 const { berlinJetzt, berlinHeute } = require('../zeit');
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -48,7 +47,7 @@ function req(server, method, p, token, body) {
   });
 }
 const HEUTE = berlinHeute();
-const tag = (n) => R.plusTage(HEUTE, n);
+const tag = (n) => B.tagPlus(HEUTE, n);
 function berlin(datum, uhrzeit) {
   const roh = new Date(`${datum}T${uhrzeit}:00Z`);
   const dort = new Date(roh.toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).replace(' ', 'T') + 'Z');
@@ -71,7 +70,6 @@ function berlin(datum, uhrzeit) {
   app.use(express.json()); app.use(require('../middleware/body-standard'));
   app.use('/api/auth', require('../routes/auth'));
   app.use('/api/notes', require('../routes/notes'));
-  app.use('/api/projects', require('../routes/projects'));
   app.use('/api/badges', require('../routes/badges'));
   app.use('/api/audit', require('../routes/audit'));
   app.use('/api/users', require('../routes/users'));
@@ -123,7 +121,6 @@ function berlin(datum, uhrzeit) {
     const cl = await coin('lena');
     ok('… Lenas Notizen-Zähler steigt', cl.notes === 1 && cl.notizErinnerungen === 1, JSON.stringify({ notes: cl.notes, e: cl.notizErinnerungen }));
     ok('… bei Olga nicht', (await coin('olga')).notizErinnerungen === 0);
-    ok('… in der Zusammenfassung zählt sie nicht (die Push kam schon)', buildSummaryText(['notes'], cl) === 'Es gibt nichts zu tun.', buildSummaryText(['notes'], cl));
     const gek = (await inListe('lena', n1))[0];
     ok('… in der Liste: „ausgeloest" mit Zeitpunkt (für die Marke)', gek.stand === 'ausgeloest' && !!gek.stand_am);
     ok('keine zweite Push', (await pruefen(tag(2), '09:00')).length === 0 && SENT.length === 0);
@@ -147,23 +144,6 @@ function berlin(datum, uhrzeit) {
     p = await pruefen(tag(6), '07:00');
     ok('Freigabe kurz weg und wieder da, bevor die Zeit kommt → sie kommt', p.length === 1 && p[0].id === eL2 && p[0].stand === 'ausgeloest' && SENT.length === 1);
 
-    console.log('Projektnotiz');
-    const proj = (await req(server, 'POST', '/api/projects', tok.carla, { name: 'Halle Süd' })).body.project;
-    const pn = (await req(server, 'POST', `/api/projects/${proj.id}/notiz`, tok.carla)).body.notiz.id;
-    const eX = await stellen('xaver', pn, tag(7), '07:00', 'Material bestellen');
-    ok('lesen darf jeder → Xaver (nicht zugeteilt) stellt eine (201)', eX.status === 201);
-    p = await pruefen(tag(7), '07:00');
-    ok('… Push führt zum Auftrag (Ziel Projekt), nicht in die Notizen', p.length === 1 && SENT.length === 1 && SENT[0].endpoint === 'sub://xaver'
-      && SENT[0].payload.url === '/#/projects' && SENT[0].payload.ziel.art === 'projekt' && SENT[0].payload.ziel.id === proj.id, JSON.stringify(SENT));
-    ok('… und zählt nicht am Notizen-Menü (die Projektnotiz steht dort nicht)', (await coin('xaver')).notizErinnerungen === 0);
-    const eC = (await stellen('carla', pn, tag(8), '07:00')).body.id;
-    await req(server, 'DELETE', `/api/projects/${proj.id}`, tok.carla);
-    p = await pruefen(tag(8), '07:00');
-    ok('Projekt im Papierkorb → Erinnerung verfällt („kein Zugriff")', p.length === 1 && p[0].id === eC && zeile(eC).grund === 'kein Zugriff' && SENT.length === 0);
-    await req(server, 'DELETE', `/api/projects/${proj.id}/purge`, tok.carla);
-    ok('Projekt endgültig gelöscht → Erinnerungen an seine Notiz sind weg', !db.prepare('SELECT 1 FROM notes WHERE id = ?').get(pn)
-      && db.prepare('SELECT COUNT(*) AS n FROM notiz_erinnerungen WHERE note_id = ?').get(pn).n === 0);
-
     console.log('Grenzen, Löschen, Aufräumen');
     const n2 = (await req(server, 'POST', '/api/notes', tok.olga, { title: 'Viele' })).body.note.id;
     let letzte;
@@ -172,7 +152,7 @@ function berlin(datum, uhrzeit) {
     await stellen('lena', n1, tag(30), '07:00');
     await req(server, 'DELETE', '/api/notes/' + n1, tok.olga);
     ok('Notiz gelöscht → alle Erinnerungen daran sind weg', db.prepare('SELECT COUNT(*) AS n FROM notiz_erinnerungen WHERE note_id = ?').get(n1).n === 0);
-    // Xavers Erinnerung an der Projektnotiz ist mit dem Projekt gegangen — eine eigene Notiz mit Erinnerung
+    // Eine eigene Notiz mit Erinnerung — sie muss mit dem Konto verschwinden
     const nx = (await req(server, 'POST', '/api/notes', tok.xaver, { title: 'Xavers Zettel' })).body.note.id;
     await stellen('xaver', nx, tag(40), '07:00');
     const vorher = db.prepare('SELECT COUNT(*) AS n FROM notiz_erinnerungen WHERE user_id = ?').get(ids.xaver).n;
