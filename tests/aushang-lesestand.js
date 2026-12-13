@@ -76,6 +76,16 @@
   await t.req('POST', '/api/bulletin/gelesen', wilma.token);
   t.ok('nach dem Öffnen: 1 — der unbestätigte bleibt stehen', await zaehler(wilma.token) === 1, await zaehler(wilma.token));
 
+  // Umgekehrte Reihenfolge: Die Mutter bestätigt, der Vater schaut danach nur hinein. Die Familie HAT bestätigt —
+  // wer je Konto statt je Familie zählt, käme hier (je nach Reihenfolge der Zeilen) auf 0.
+  r = await t.req('POST', '/api/bulletin', t.leitung, { title: 'Zweite Regel', bestaetigen: true });
+  const zweite = r.body.entry.id;
+  await t.req('POST', `/api/bulletin/${zweite}/bestaetigen`, mama.token);
+  await t.req('POST', '/api/bulletin/gelesen', papa.token);
+  e = (await liste(t.leitung)).find(x => x.id === zweite);
+  t.ok('Mutter bestätigt, Vater nur gesehen: Familie zählt als bestätigt (1), gesehen 1 — nicht 2', e.lesestand.bestaetigt === 1 && e.lesestand.gelesen === 1, e.lesestand);
+  await t.req('DELETE', `/api/bulletin/${zweite}`, t.leitung);
+
   t.abschnitt('Ändern');
   await t.gemeldet();
   r = await t.req('PUT', `/api/bulletin/${regel}`, t.leitung, { title: 'Neue Abholregelung ab Januar' });

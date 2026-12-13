@@ -37,7 +37,15 @@
   await t.req('PUT', '/api/settings', t.leitung, { legal_impressum: 'Impressum' });
   const ordnerIntern = (await t.req('POST', '/api/documents/folders', t.leitung, { name: 'INTERN-ORDNER' })).body.folder;
   const ordnerOffen = (await t.req('POST', '/api/documents/folders', t.leitung, { name: 'Für Eltern', fuer_eltern: true })).body.folder;
-  t.db().prepare("INSERT INTO documents (folder_id, original_name, stored_name, mime, size, title) VALUES (?, 'INTERN-DATEI.pdf', 'gibt-es-nicht', 'application/pdf', 1, 'INTERN-DOKUMENT')").run(ordnerIntern.id);
+  // Eine ECHTE Datei: Sonst käme beim Herunterladen ohnehin 404 („Datei nicht gefunden") — und die Probe
+  // bliebe grün, auch wenn die Schranke fehlte (bei der Gegenprobe am 13.12.2026 genau so aufgefallen).
+  const fs = require('fs'), path = require('path');
+  const ablage = path.join(__dirname, '..', 'storage', 'documents');
+  fs.mkdirSync(ablage, { recursive: true });
+  const dateiIntern = `test-rechte-${process.pid}.txt`;
+  fs.writeFileSync(path.join(ablage, dateiIntern), 'INTERN-DATEIINHALT');
+  process.on('exit', () => { try { fs.unlinkSync(path.join(ablage, dateiIntern)); } catch (_) {} });
+  t.db().prepare("INSERT INTO documents (folder_id, original_name, stored_name, mime, size, title) VALUES (?, 'INTERN-DATEI.txt', ?, 'text/plain', 18, 'INTERN-DOKUMENT')").run(ordnerIntern.id, dateiIntern);
   const dokIntern = t.db().prepare("SELECT id FROM documents WHERE title = 'INTERN-DOKUMENT'").get().id;
   await t.gemeldet();
 
@@ -88,6 +96,8 @@
     const a = await t.req(methode, pfad, mama.token, methode === 'GET' || methode === 'DELETE' ? null : { name: 'x', text: 'x', title: 'x', titel: 'x', datum: heute, password: 'Neues-Pw-99!', kontakte: [], kind_id: emma.id });
     t.ok(`${methode} ${pfad} → ${a.status}`, a.status === 403 || a.status === 404, JSON.stringify(a.body).slice(0, 160));
   }
+  r = await t.req('GET', `/api/documents/${dokIntern}/download`, t.leitung, null, true);
+  t.ok('Gegenprobe: Das Team bekommt die interne Datei (die Sperre oben lag also an der Regel, nicht an der Datei)', r.status === 200 && r.puffer.toString() === 'INTERN-DATEIINHALT', r.status);
   t.ok('Gegenprobe: Nichts davon hat etwas verändert (Familie, Kinder, Konten, Aushänge, Termine unversehrt)',
     t.db().prepare('SELECT COUNT(*) AS n FROM familien WHERE deleted_at IS NULL').get().n === 2 && t.db().prepare('SELECT COUNT(*) AS n FROM kinder WHERE deleted_at IS NULL').get().n === 2
     && t.db().prepare('SELECT COUNT(*) AS n FROM users WHERE COALESCE(active,1) = 1').get().n === 5 && t.db().prepare('SELECT COUNT(*) AS n FROM bulletin_entries').get().n === 2
