@@ -65,13 +65,23 @@
   r = await t.req('GET', '/api/badges', wilma.token);
   t.ok('andere Familie: 1 Aushang, 1 Vorrat (ihr eigener), keine Tagesnotiz', r.body.bulletin === 1 && r.body.vorrat === 1 && r.body.tagesnotiz === 0, r.body);
   r = await t.req('GET', '/api/badges', bea.token);
-  t.ok('Betreuerin: 2 Meldungen der Eltern (krank + Abholung), 1 Aushang, kein Vorrat (nichts gebracht)', r.body.abwesenheit === 2 && r.body.bulletin === 1 && r.body.vorrat === 0, r.body);
+  t.ok('Betreuerin: 1 Krankmeldung, 1 Aushang, kein Vorrat (nichts gebracht)', r.body.abwesenheit === 1 && r.body.bulletin === 1 && r.body.vorrat === 0, r.body);
+  // Abholmeldungen zählen am Menüpunkt „Heute" — und erst an ihrem Tag: Die Seite dahinter zeigt den heutigen
+  // Tag, eine Meldung für morgen ließe sich dort nicht abhaken, und der Zähler stünde bis dahin fest.
+  t.ok('die Abholmeldung für MORGEN zählt noch nirgends', r.body.heute === 0, r.body);
+  const abHeute = (await t.req('POST', '/api/abholungen', mama.token, { kind_id: paul.id, datum: heute, wer: 'Opa' })).body;
+  r = await t.req('GET', '/api/badges', bea.token);
+  t.ok('eine für HEUTE zählt bei „Heute", nicht bei „Krank / Urlaub"', r.body.heute === 1 && r.body.abwesenheit === 1, r.body);
+  t.ok('Eltern haben diesen Zähler nicht', (await t.req('GET', '/api/badges', mama.token)).body.heute === 0);
+  await t.req('POST', `/api/abholungen/${(abHeute.abholung || abHeute).id}/gesehen`, bea.token);
+  r = await t.req('GET', '/api/badges', bea.token);
+  t.ok('nach „gesehen" ist er weg', r.body.heute === 0, r.body);
   r = await t.req('POST', '/api/badges/vorrat', mama.token);
   t.ok('„solange offen"-Zähler lassen sich nicht wegklicken (unbekanntes Thema → 400)', r.status === 400);
   await t.req('DELETE', `/api/familien/${winter.id}`, t.leitung);
   await t.req('POST', '/api/abwesenheiten', t.leitung, { kind_id: emma.id, art: 'urlaub', von: tag(10), bis: tag(12) });
   r = await t.req('GET', '/api/badges', bea.token);
-  t.ok('was das Team selbst einträgt, zählt nicht als ungesehen', r.body.abwesenheit === 2, r.body);
+  t.ok('was das Team selbst einträgt, zählt nicht als ungesehen', r.body.abwesenheit === 1, r.body);
 
   t.abschnitt('Tageslauf');
   await t.req('POST', '/api/bulletin', t.leitung, { title: 'Abgelaufen', auto_delete_date: '2020-01-01' });

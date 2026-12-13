@@ -82,6 +82,12 @@ module.exports = async function browserTest(name, port, opts = {}) {
       await sleep(80);
       await t.geladen(seite);
     },
+    /** Die Seite im Browser neu laden (F5). Nicht auf Netzruhe warten: Die Live-Verbindung bleibt ja offen. */
+    async neuLaden(seite) {
+      await seite.reload({ waitUntil: 'load' });
+      await seite.waitForSelector('.sidebar', { timeout: 10000 });
+      await t.geladen(seite);
+    },
     /** Sichtbarer Text der Seite (oder eines Ausschnitts), Leerraum zusammengezogen. */
     text(seite, auswahl) {
       return seite.evaluate((a) => { const el = a ? document.querySelector(a) : document.querySelector('.main'); return el ? el.innerText.replace(/\s+/g, ' ').trim() : ''; }, auswahl || null);

@@ -375,7 +375,7 @@ function menuePunkte() {
   const team = istTeam(), eltern = istEltern();
   return [
     ['/start', 'start', '&#127968;', 'Start', '', true],
-    ['/heute', 'heute', '&#9728;&#65039;', 'Heute', '', team],
+    ['/heute', 'heute', '&#9728;&#65039;', 'Heute', 'heute', team],
     ['/kalender', 'kalender', '&#128197;', 'Kalender', '', true],
     ['/bulletin', 'bulletin', '&#128204;', 'Aushänge', 'bulletin', true],
     ['/nachrichten', 'nachrichten', '&#128172;', 'Nachrichten', 'nachrichten', true],

@@ -114,7 +114,6 @@ async function renderHeute(datumAusAdresse) {
       } });
       neu();
     } catch (e) {
-      // „abgeholt" in derselben Minute wie „gebracht": Die Uhrzeiten wären gleich — dann von Hand eintragen lassen
       toast(e.message, 'error'); b.disabled = false;
     }
   }));

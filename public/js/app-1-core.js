@@ -37,7 +37,7 @@ const S = {
   users: [],                // das Team (für „Notiz teilen")
   settings: {},
   // Zähler am Menü — siehe routes/badges.js
-  badges: { bulletin: 0, nachrichten: 0, abwesenheit: 0, vorrat: 0, tagesnotiz: 0, notes: 0 },
+  badges: { heute: 0, bulletin: 0, nachrichten: 0, abwesenheit: 0, vorrat: 0, tagesnotiz: 0, notes: 0 },
   hasLegal: { impressum: false, datenschutz: false }, // ob Impressum/Datenschutz hinterlegt sind (für Links)
   _lastRoute: '/start', // letzte Seite vor Impressum/Datenschutz (für den „Zurück"-Link)
   // Werte des Betriebs (übliche Betreuungszeit, Auswahllisten). Einmal je Sitzung geladen und hier
@@ -482,7 +482,7 @@ function markSeen(topic) {
 }
 
 // Welche Zähler es gibt — je einer am gleichnamigen Menüpunkt (id="nav-badge-<name>").
-const ZAEHLER = ['bulletin', 'nachrichten', 'abwesenheit', 'vorrat', 'tagesnotiz', 'notes'];
+const ZAEHLER = ['heute', 'bulletin', 'nachrichten', 'abwesenheit', 'vorrat', 'tagesnotiz', 'notes'];
 function refreshBadges() {
   for (const key of ZAEHLER) {
     const el = document.getElementById('nav-badge-' + key);

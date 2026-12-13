@@ -3,7 +3,7 @@
 // Zwei Sorten:
 //   * „Seit dem letzten Besuch" (bulletin, notes, tagesnotiz): hängt an user_seen. Die Seite meldet beim
 //     Öffnen „gesehen" (POST /api/badges/<thema>), der Zähler fällt auf 0.
-//   * „Solange offen" (nachrichten, abwesenheit, vorrat, und unbestätigte Aushänge): hängt am Zustand der
+//   * „Solange offen" (nachrichten, abwesenheit, heute, vorrat, und unbestätigte Aushänge): hängt am Zustand der
 //     Sache selbst und verschwindet erst, wenn sie erledigt ist — bloßes Hinsehen genügt nicht.
 //
 // Die Zähler werden per SSE angestoßen und nach jedem Verbindungsaufbau geholt (app-2-auth-layout.js).
@@ -50,14 +50,16 @@ function computeBadgeCounts(db, user) {
   // ── Nachrichten: ungelesene der anderen Seite
   const nachr = nachrichten.ungelesenGesamt(db, user);
 
-  // ── Meldungen der Eltern (nur Team): Krank-/Urlaubsmeldungen, die noch niemand zur Kenntnis genommen hat,
-  //    und Abholmeldungen für heute oder später
-  let abwesenheit = 0;
+  // ── Meldungen der Eltern (nur Team), je am Menüpunkt, an dem man sie auch abhakt:
+  //    „Krank / Urlaub" = Meldungen, die noch niemand zur Kenntnis genommen hat;
+  //    „Heute" = Abholmeldungen für HEUTE. Eine Meldung für übermorgen zählt erst an ihrem Tag — vorher stünde
+  //    der Zähler tagelang da, ohne dass man ihn auf der Seite dahinter loswird (die zeigt den heutigen Tag).
+  let abwesenheit = 0, heuteOffen = 0;
   if (team) {
     abwesenheit = db.prepare(`SELECT COUNT(*) AS n FROM kind_abwesenheit a JOIN kinder k ON k.id = a.kind_id JOIN familien f ON f.id = k.familie_id
-        WHERE a.deleted_at IS NULL AND a.gesehen_am IS NULL AND a.bis >= ? AND ${rechte.KIND_LAEUFT}`).get(heute).n
-      + db.prepare(`SELECT COUNT(*) AS n FROM abholungen h JOIN kinder k ON k.id = h.kind_id JOIN familien f ON f.id = k.familie_id
-        WHERE h.gesehen_am IS NULL AND h.datum >= ? AND ${rechte.KIND_LAEUFT}`).get(heute).n;
+        WHERE a.deleted_at IS NULL AND a.gesehen_am IS NULL AND a.bis >= ? AND ${rechte.KIND_LAEUFT}`).get(heute).n;
+    heuteOffen = db.prepare(`SELECT COUNT(*) AS n FROM abholungen h JOIN kinder k ON k.id = h.kind_id JOIN familien f ON f.id = k.familie_id
+        WHERE h.gesehen_am IS NULL AND h.datum = ? AND ${rechte.KIND_LAEUFT}`).get(heute).n;
   }
 
   // ── Vorrat: Eltern sehen, was noch mitzubringen ist; das Team, was gebracht wurde und noch nicht abgehakt ist
@@ -91,7 +93,7 @@ function computeBadgeCounts(db, user) {
       + db.prepare('SELECT COUNT(*) AS n FROM notiz_erinnerungen WHERE user_id = ? AND stand = ? AND stand_am > ?').get(uid, 'ausgeloest', seit).n;
   }
 
-  return { bulletin, bestaetigen, nachrichten: nachr, abwesenheit, vorrat, tagesnotiz, notes };
+  return { bulletin, bestaetigen, nachrichten: nachr, abwesenheit, heute: heuteOffen, vorrat, tagesnotiz, notes };
 }
 
 router.get('/', authenticate, (req, res) => {
