@@ -136,7 +136,7 @@ async function renderSettings() {
         <p style="margin:0 0 0.75rem;color:var(--text-light)">Die Stufe je Rolle ist das <strong>Minimum</strong>: Wer will,
           stellt sich auf <strong>Mein Konto</strong> strenger ein — milder geht nicht.</p>
         <form id="twofa-form">
-          ${['admin', 'chef', 'buchhalter', 'mitarbeiter'].map(rolle => `
+          ${['admin', 'leitung', 'buchhalter', 'betreuer'].map(rolle => `
           <div class="form-group">
             <label>${TWOFA_ROLLE_TEXT[rolle]}${rolle === 'admin' && !isAdmin() ? ' (nur ein Administrator kann das ändern)' : ''}</label>
             <select class="form-control" id="s-twofa-${rolle}"${rolle === 'admin' && !isAdmin() ? ' disabled' : ''}>
@@ -436,7 +436,7 @@ openssl ec -in privat.pem -pubout -outform der | base64 | tr -d '\n' &gt; oeffen
   document.getElementById('twofa-form')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     const werte = {};
-    for (const rolle of ['admin', 'chef', 'buchhalter', 'mitarbeiter']) {
+    for (const rolle of ['admin', 'leitung', 'buchhalter', 'betreuer']) {
       const feld = document.getElementById('s-twofa-' + rolle);
       // Ein deaktiviertes Feld gar nicht erst mitschicken — sonst antwortet der Server mit 403,
       // obwohl der Chef den Wert nur nicht anfassen wollte.

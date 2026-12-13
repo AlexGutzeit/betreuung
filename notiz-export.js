@@ -92,7 +92,7 @@ function dateiname(titel, endung, d = new Date()) {
 function pdf({ titel, deltaJson, klartext, stand }) {
   return new Promise((fertig, fehler) => {
     const doc = new PDFDocument({ size: 'A4', margins: { top: 56, bottom: 64, left: 56, right: 56 }, bufferPages: true,
-      info: { Title: titel, Creator: 'Arbeitsdoku' } });
+      info: { Title: titel, Creator: 'Betreuung' } });
     const stuecke = [];
     doc.on('data', b => stuecke.push(b));
     doc.on('end', () => fertig(Buffer.concat(stuecke)));
@@ -322,7 +322,7 @@ ${bilder.map((_, i) => `<Relationship Id="rIdZ${i + 1}" Type="http://schemas.ope
     ...bilder.map((png, i) => ({ name: `word/media/zeichnung${i + 1}.png`, inhalt: png })),
     { name: 'docProps/core.xml', inhalt: `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-<dc:title>${xml(titel)}</dc:title><dc:creator>Arbeitsdoku</dc:creator>
+<dc:title>${xml(titel)}</dc:title><dc:creator>Betreuung</dc:creator>
 <dcterms:created xsi:type="dcterms:W3CDTF">${iso}</dcterms:created><dcterms:modified xsi:type="dcterms:W3CDTF">${iso}</dcterms:modified>
 </cp:coreProperties>` },
   ]);
@@ -401,7 +401,7 @@ ${koerper}
 <style:default-style style:family="paragraph"><style:text-properties style:font-name="Liberation Sans" fo:font-family="'Liberation Sans', Arial, sans-serif" fo:font-size="11pt" fo:language="de" fo:country="DE"/></style:default-style>
 </office:styles></office:document-styles>`;
   const meta = `<?xml version="1.0" encoding="UTF-8"?>
-<office:document-meta ${NS} office:version="1.3"><office:meta><dc:title>${xml(titel)}</dc:title><meta:generator>Arbeitsdoku</meta:generator><meta:creation-date>${jetzt.toISOString().replace(/\.\d+Z$/, '')}</meta:creation-date></office:meta></office:document-meta>`;
+<office:document-meta ${NS} office:version="1.3"><office:meta><dc:title>${xml(titel)}</dc:title><meta:generator>Betreuung</meta:generator><meta:creation-date>${jetzt.toISOString().replace(/\.\d+Z$/, '')}</meta:creation-date></office:meta></office:document-meta>`;
   return zip([
     // ODF verlangt: „mimetype" als ERSTE Datei und UNKOMPRIMIERT, sonst erkennen Programme die Datei nicht
     { name: 'mimetype', inhalt: 'application/vnd.oasis.opendocument.text', unkomprimiert: true },

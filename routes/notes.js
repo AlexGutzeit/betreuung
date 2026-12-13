@@ -14,7 +14,7 @@ const router = express.Router();
 
 // Spalten, die an Browser gehen. NIE `n.*`: `ydoc` ist das Yjs-Dokument als Binärdaten — als JSON
 // würde daraus ein riesiges Zahlen-Objekt, und es gehört nur dem Live-Betrieb (notizen-live.js).
-const SPALTEN = 'n.id, n.user_id, n.title, n.body, n.body_delta, n.project_id, n.project_text, n.created_at, n.updated_at, n.updated_by, n.updated_by_gast';
+const SPALTEN = 'n.id, n.user_id, n.title, n.body, n.body_delta, n.created_at, n.updated_at, n.updated_by, n.updated_by_gast';
 
 // Seit den Live-Notizen (26.09.2026) gibt es keine Bearbeitungs-Sperre und kein Speichern des
 // ganzen Textes mehr. Ein noch nicht aktualisierter Programmstand würde beim Speichern aber genau
@@ -25,13 +25,10 @@ const APP_VERALTET = {
   error: 'Die App wurde aktualisiert. Bitte neu laden (oder „Jetzt aktualisieren" antippen), dann geht es weiter.',
 };
 
-function resolveProject(db, project_id, project_text) {
-  if (project_id) {
-    const p = db.prepare('SELECT name FROM projects WHERE id = ?').get(project_id);
-    if (p) return { project_id: Number(project_id), project_text: p.name };
-  }
-  return { project_id: null, project_text: (project_text || '').trim() };
-}
+// Notizen sind Sache des Teams (server.js hängt die ganze Route hinter die Team-Schranke). Geteilt und
+// weitergegeben wird deshalb auch nur ans Team — ein Elternkonto als Empfänger wird still übergangen.
+const { istTeam } = require('../rechte');
+const istTeamKonto = (db, id) => istTeam(db.prepare('SELECT role FROM users WHERE id = ? AND COALESCE(active, 1) = 1').get(Number(id)));
 
 // Wer darf die Notiz sehen? Steht in notiz-zugriff.js — die Notiz-Erinnerungen fragen dasselbe.
 const { canAccessNote } = require('../notiz-zugriff');
@@ -39,8 +36,8 @@ const erinnerungen = require('../notiz-erinnerungen');
 const { pruefen: erinnerungPruefen, umText, kurz, MAX_JE_ZIEL } = require('../erinnerungen');
 
 function notizAusgeben(db, id) {
-  // LEFT JOIN: Projektnotizen haben keinen Eigentümer
-  return db.prepare(`SELECT ${SPALTEN}, n.projekt_notiz_fuer, u.name as owner_name FROM notes n LEFT JOIN users u ON n.user_id = u.id WHERE n.id = ?`).get(id);
+  // LEFT JOIN: Der Eigentümer kann inzwischen gelöscht sein
+  return db.prepare(`SELECT ${SPALTEN}, u.name as owner_name FROM notes n LEFT JOIN users u ON n.user_id = u.id WHERE n.id = ?`).get(id);
 }
 
 // --- Offers-Routen VOR /:id ---
@@ -49,7 +46,7 @@ function notizAusgeben(db, id) {
 router.get('/offers', authenticate, (req, res) => {
   const db = getDb();
   const offers = db.prepare(`
-    SELECT no.*, n.title, n.body, n.project_text, u.name as from_user_name
+    SELECT no.*, n.title, n.body, u.name as from_user_name
     FROM note_offers no
     JOIN notes n ON no.note_id = n.id
     JOIN users u ON no.from_user_id = u.id
@@ -67,15 +64,15 @@ router.post('/offers/:id/accept', authenticate, (req, res) => {
   if (offer.to_user_id !== req.user.id) return res.status(403).json({ error: 'Keine Berechtigung' });
   if (offer.status !== 'pending') return res.status(400).json({ error: 'Angebot ist nicht mehr offen' });
 
-  const note = db.prepare('SELECT title, body, body_delta, project_id, project_text FROM notes WHERE id = ?').get(offer.note_id);
+  const note = db.prepare('SELECT title, body, body_delta FROM notes WHERE id = ?').get(offer.note_id);
   if (!note) return res.status(404).json({ error: 'Notiz nicht gefunden' });
 
   // Ist die Notiz gerade offen, zählt der Stand von eben — nicht der letzte gespeicherte.
   const offen = live.offenerStand(offer.note_id);
   const kopie = zeileAusDelta(offen ? offen.body_delta : note.body_delta, offen ? offen.body : note.body);
   db.prepare(
-    "INSERT INTO notes (user_id, title, body, body_delta, ydoc, project_id, project_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'))"
-  ).run(req.user.id, note.title, kopie.body, kopie.body_delta, kopie.ydoc, note.project_id, note.project_text);
+    "INSERT INTO notes (user_id, title, body, body_delta, ydoc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'))"
+  ).run(req.user.id, note.title, kopie.body, kopie.body_delta, kopie.ydoc);
   db.prepare("UPDATE note_offers SET status = 'accepted' WHERE id = ?").run(offer.id);
   broadcast('notes', req.headers['x-tab-id']);
   res.json({ success: true });
@@ -249,17 +246,16 @@ router.get('/', authenticate, (req, res) => {
 // Neue Notiz erstellen. `body` (Klartext) ist optional: Die neue Oberfläche legt die Notiz leer an
 // und öffnet sie sofort live; ein älterer Programmstand schickt den Text gleich mit.
 router.post('/', authenticate, (req, res) => {
-  const { title, body, project_id, project_text } = req.body;
+  const { title, body } = req.body;
   if (!title || !title.trim()) {
     return res.status(400).json({ error: 'Titel ist erforderlich' });
   }
 
   const db = getDb();
-  const proj = resolveProject(db, project_id, project_text);
   const z = zeileAusKlartext((body || '').trim());
   const result = db.prepare(
-    "INSERT INTO notes (user_id, updated_by, title, body, body_delta, ydoc, project_id, project_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'))"
-  ).run(req.user.id, req.user.id, title.trim(), z.body, z.body_delta, z.ydoc, proj.project_id, proj.project_text);
+    "INSERT INTO notes (user_id, updated_by, title, body, body_delta, ydoc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'))"
+  ).run(req.user.id, req.user.id, title.trim(), z.body, z.body_delta, z.ydoc);
 
   const note = notizAusgeben(db, result.lastInsertRowid);
   note.shares = [];
@@ -274,34 +270,29 @@ router.post('/:id/lock', authenticate, (req, res) => res.status(409).json(APP_VE
 // Das Freigeben ruft ein alter Stand beim Abbrechen und beim Schließen auf — harmlos bestätigen.
 router.post('/:id/unlock', authenticate, (req, res) => res.json({ success: true }));
 
-// Titel und Projekt ändern (Owner oder Write-Share). Der Text selbst läuft über den Live-Betrieb.
+// Titel ändern (Owner oder Write-Share). Der Text selbst läuft über den Live-Betrieb.
 router.put('/:id', authenticate, (req, res) => {
   if (Object.prototype.hasOwnProperty.call(req.body || {}, 'body')) return res.status(409).json(APP_VERALTET);
   const db = getDb();
   const { note, access } = canAccessNote(db, req.params.id, req.user.id);
   if (!note) return res.status(404).json({ error: 'Notiz nicht gefunden' });
   if (!access || access === 'read') return res.status(403).json({ error: 'Keine Berechtigung' });
-  if (note.projekt_notiz_fuer) return res.status(403).json({ error: 'Der Titel einer Projektnotiz ist der Projektname — umbenennen geht beim Projekt.' });
 
-  const { title, project_id, project_text, verbindung } = req.body;
+  const { title, verbindung } = req.body;
   if (!title || !title.trim()) {
     return res.status(400).json({ error: 'Titel ist erforderlich' });
   }
 
-  const proj = resolveProject(db, project_id, project_text);
-
   // Hat sich ueberhaupt etwas geaendert? Nur hineinschauen soll WEDER eine Meldung ausloesen NOCH
   // den Zaehler hochsetzen (Alex, 18.08.2026) — der Zaehler haengt an `updated_at`/`updated_by`.
   const gleich = (a, b) => (a == null ? '' : String(a)) === (b == null ? '' : String(b));
-  const unveraendert = gleich(note.title, title.trim())
-    && gleich(note.project_id, proj.project_id)
-    && gleich(note.project_text, proj.project_text);
+  const unveraendert = gleich(note.title, title.trim());
   if (unveraendert) return res.json({ note: notizAusgeben(db, req.params.id), unchanged: true });
 
   const vorher = live.inhaltVon(note.id);
   db.prepare(
-    "UPDATE notes SET title = ?, project_id = ?, project_text = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'), updated_by = ?, updated_by_gast = NULL WHERE id = ?"
-  ).run(title.trim(), proj.project_id, proj.project_text, req.user.id, req.params.id);
+    "UPDATE notes SET title = ?, updated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'), updated_by = ?, updated_by_gast = NULL WHERE id = ?"
+  ).run(title.trim(), req.user.id, req.params.id);
 
   const updated = notizAusgeben(db, req.params.id);
   live.gesehenVermerken(note.id);
@@ -311,7 +302,7 @@ router.put('/:id', authenticate, (req, res) => {
   // In der offenen Notiz gehört die Umbenennung zur Bearbeitungsrunde (eine Meldung am Ende).
   // Ist niemand drin, wird wie früher sofort gemeldet — an Eigentümer und Mitleser, nicht an
   // den Bearbeiter selbst.
-  const kopf = { title: updated.title, project_id: updated.project_id, project_text: updated.project_text };
+  const kopf = { title: updated.title };
   if (live.kopfGeaendert(note.id, kopf, verbindung, req.user.id, vorher)) return;
   const empfaenger = [
     note.user_id,
@@ -412,7 +403,7 @@ router.put('/:id/shares', authenticate, (req, res) => {
   const insert = db.prepare("INSERT INTO note_shares (note_id, user_id, permission, created_at) VALUES (?, ?, ?, COALESCE(?, strftime('%Y-%m-%d %H:%M:%f', 'now')))");
   const newlyAdded = [];
   for (const s of shares) {
-    if (!s.user_id || s.user_id === note.user_id) continue;
+    if (!s.user_id || s.user_id === note.user_id || !istTeamKonto(db, s.user_id)) continue;
     const perm = s.permission === 'write' ? 'write' : 'read';
     insert.run(note.id, s.user_id, perm, vorher.get(s.user_id) || null);
     if (!prevShareIds.has(s.user_id)) newlyAdded.push(s.user_id);
@@ -461,7 +452,7 @@ router.post('/:id/offer', authenticate, (req, res) => {
   );
   const offered = [];
   for (const uid of user_ids) {
-    if (uid === req.user.id) continue;
+    if (uid === req.user.id || !istTeamKonto(db, uid)) continue;
     insert.run(note.id, req.user.id, uid);
     offered.push(uid);
   }
@@ -484,7 +475,7 @@ router.post('/:id/offer', authenticate, (req, res) => {
 
 // Stand einer Notiz: Ist sie gerade offen, der von eben (auch noch nicht gespeichert), sonst der gespeicherte.
 function aktuellerStand(db, id) {
-  const n = db.prepare('SELECT id, user_id, title, body, body_delta, project_id, project_text, projekt_notiz_fuer FROM notes WHERE id = ?').get(id);
+  const n = db.prepare('SELECT id, user_id, title, body, body_delta FROM notes WHERE id = ?').get(id);
   if (!n) return null;
   const offen = live.offenerStand(id);
   return offen ? { ...n, body: offen.body, body_delta: offen.body_delta } : n;
@@ -526,8 +517,7 @@ async function exportSenden(res, db, noteId, formatName) {
 }
 
 // „Stand als eigene Notiz": Kopie des Stands von eben, gehört dem, der klickt — für jeden mit
-// Zugriff, auch mit Leserecht (Alex, 26.09.2026: wirkt wie ein Ausdruck). Projekt wird übernommen,
-// Freigaben nicht. Aus der Formatierung neu gebaut, ohne den Bearbeitungsverlauf des Originals.
+// Zugriff, auch mit Leserecht (wirkt wie ein Ausdruck). Freigaben werden nicht übernommen. Aus der Formatierung neu gebaut, ohne den Bearbeitungsverlauf des Originals.
 router.post('/:id/kopie', authenticate, (req, res) => {
   const db = getDb();
   const { note, access } = canAccessNote(db, req.params.id, req.user.id);
@@ -535,15 +525,12 @@ router.post('/:id/kopie', authenticate, (req, res) => {
   if (!access) return res.status(403).json({ error: 'Keine Berechtigung' });
   const n = aktuellerStand(db, note.id);
   const kopie = zeileAusDelta(n.body_delta, n.body);
-  // Kopie einer Projektnotiz: gehört dem Klickenden und hängt am Projekt
-  const quelleProjekt = n.projekt_notiz_fuer || n.project_id;
-  const projekt = quelleProjekt && db.prepare('SELECT id FROM projects WHERE id = ?').get(quelleProjekt) ? quelleProjekt : null;
   // Kopie einer Kopie: den alten „(Stand …)" ersetzen, nicht anhängen
   const basis = n.title.replace(/\s*\(Stand \d\d\.\d\d\.\d{4}, \d\d:\d\d\)$/, '') || n.title;
   const titel = `${basis} (Stand ${exporte.standText()})`;
   const r = db.prepare(
-    "INSERT INTO notes (user_id, updated_by, title, body, body_delta, ydoc, project_id, project_text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'))"
-  ).run(req.user.id, req.user.id, titel, kopie.body, kopie.body_delta, kopie.ydoc, projekt, n.project_text || '');
+    "INSERT INTO notes (user_id, updated_by, title, body, body_delta, ydoc, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'))"
+  ).run(req.user.id, req.user.id, titel, kopie.body, kopie.body_delta, kopie.ydoc);
   const neu = notizAusgeben(db, r.lastInsertRowid);
   neu.shares = []; neu.live = [];
   broadcast('notes', req.headers['x-tab-id']);
@@ -574,6 +561,8 @@ router.get('/:id/live', (req, res) => {
   };
   const nutzer = sitzungGilt();
   if (!nutzer) return res.status(401).json({ error: 'Nicht angemeldet' });
+  // Dieser Weg läuft an der Team-Schranke vorbei (kein Bearer-Token, siehe server.js) — deshalb hier selbst.
+  if (!istTeam(nutzer)) return res.status(403).json({ error: 'Keine Berechtigung' });
   const status = live.verbinden(Number(req.params.id), nutzer, req, res, () => !!sitzungGilt());
   if (status === 404) return res.status(404).json({ error: 'Notiz nicht gefunden' });
   if (status === 403) return res.status(403).json({ error: 'Keine Berechtigung' });

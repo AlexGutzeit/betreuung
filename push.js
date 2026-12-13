@@ -1,7 +1,7 @@
 // Web-Push-Versand. Reines Hilfsmodul (kein Express-Router) — wird an den Ereignis-Stellen
-// (Bestellung, Aushang, Notiz, Abwesenheit) aufgerufen und sendet echte Handy-/Desktop-
-// Benachrichtigungen an die betroffenen Nutzer. Ziel ist immer „wessen Zaehler/Coin steigt"
-// (Logik analog routes/badges.js), nie der Ausloeser selbst.
+// (Aushang, Nachricht, Termin, Krankmeldung, Vorrat, Tagesnotiz, Notiz) aufgerufen und sendet echte
+// Handy-/Desktop-Benachrichtigungen an die Betroffenen. Ziel ist immer „wessen Zähler steigt"
+// (Logik analog routes/badges.js), nie der Auslöser selbst. WER die Betroffenen sind, sagt rechte.js.
 //
 // Fehlen die VAPID-Schluessel (.env), ist alles ein No-op — die App laeuft normal weiter,
 // nur ohne Push. Der Versand ist „fire-and-forget": er darf den ausloesenden Request nicht
@@ -10,15 +10,21 @@
 const webpush = require('web-push');
 const { iconBasePath } = require('./routes/branding');
 
-// Kategorie-Symbole fuer die Benachrichtigung (Emojis wie in der Seitenleiste, als PNG gerendert).
-const CATEGORY_ICONS = {
-  orders:   '/icons/cat-orders.png',
-  absences: '/icons/cat-absences.png',
-  bulletin: '/icons/cat-bulletin.png',
-  notes:    '/icons/cat-notes.png',
-  meldungen: '/icons/cat-meldungen.png',
-  // planning: kein eigenes Symbol → faellt auf das Branding-Logo zurueck.
-};
+// Die Kategorien — je eine Spalte in push_prefs und ein Schalter unter „Mein Konto". EINE Liste für
+// Versand (hier), Schalter (routes/push.js) und Oberfläche (/api/push/prefs liefert sie mit).
+//   fuer: wem der Schalter überhaupt angeboten wird — Eltern bekommen keine Krankmeldungen anderer,
+//         das Team keine Tagesnotizen.
+const KATEGORIEN = [
+  { id: 'bulletin',    name: 'Aushänge',                    fuer: ['team', 'eltern'], icon: '/icons/cat-bulletin.png' },
+  { id: 'nachrichten', name: 'Nachrichten',                 fuer: ['team', 'eltern'], icon: '/icons/cat-nachrichten.png' },
+  { id: 'termine',     name: 'Termine und Erinnerungen',    fuer: ['team', 'eltern'], icon: '/icons/cat-termine.png' },
+  { id: 'abwesenheit', name: 'Krank- und Abholmeldungen',   fuer: ['team'],           icon: '/icons/cat-absences.png' },
+  { id: 'vorrat',      name: 'Vorrat (bitte mitbringen)',   fuer: ['team', 'eltern'], icon: '/icons/cat-vorrat.png' },
+  { id: 'tagesnotiz',  name: 'Tagesnotiz zu meinem Kind',   fuer: ['eltern'],         icon: '/icons/cat-tagesnotiz.png' },
+  { id: 'notes',       name: 'Notizen',                     fuer: ['team'],           icon: '/icons/cat-notes.png' },
+];
+const KATEGORIE_IDS = KATEGORIEN.map(k => k.id);
+const CATEGORY_ICONS = Object.fromEntries(KATEGORIEN.map(k => [k.id, k.icon]));
 
 const VAPID_PUBLIC = process.env.VAPID_PUBLIC || '';
 const VAPID_PRIVATE = process.env.VAPID_PRIVATE || '';
@@ -42,21 +48,8 @@ function getPublicKey() {
   return enabled ? VAPID_PUBLIC : null;
 }
 
-// Manager = Rollen, die Abwesenheitsantraege/Krankmeldungen bearbeiten (chef/admin/buchhalter).
-// Nur aktive Nutzer. Optionaler Ausschluss (z. B. der Ausloeser).
-function managerIds(db, excludeUserId) {
-  try {
-    const rows = db.prepare(
-      "SELECT id FROM users WHERE role IN ('chef','admin','buchhalter') AND COALESCE(active,1) = 1"
-    ).all();
-    return rows.map(r => r.id).filter(id => id !== excludeUserId);
-  } catch (e) {
-    console.error('managerIds fehlgeschlagen:', e.message);
-    return [];
-  }
-}
-
-// category: 'orders' | 'bulletin' | 'notes' | 'absences' | 'planning' | 'meldungen' — entspricht den Spalten in push_prefs.
+// category: eine Kennung aus KATEGORIEN — entspricht der Spalte in push_prefs. Ohne Kategorie (null)
+// wird nicht gefiltert: Die Testmeldung und die Meldung, dass die Betreuung ausfällt, kommen immer an.
 // payload: { title, body, url } — url ist die App-Route (Hash) fuer notificationclick.
 // Sendet an alle Abos der Zielnutzer, die die Kategorie nicht abgeschaltet haben.
 // Abgelaufene Abos (404/410) werden entfernt.
@@ -68,8 +61,7 @@ async function notifyUsers(db, userIds, category, payload, excludeUserId) {
 
     // Kategorie-Schalter je Nutzer pruefen (fehlende Zeile = Standard „an").
     // Ohne Kategorie (z. B. Test-Push) wird nicht gefiltert. Nur erlaubte Spaltennamen zulassen.
-    const VALID = ['orders', 'bulletin', 'notes', 'absences', 'planning', 'meldungen'];
-    const allowed = (category && VALID.includes(category))
+    const allowed = (category && KATEGORIE_IDS.includes(category))
       ? targets.filter(uid => {
           const pref = db.prepare('SELECT ' + category + ' AS v FROM push_prefs WHERE user_id = ?').get(uid);
           return !pref || pref.v == null || pref.v === 1;
@@ -95,7 +87,7 @@ async function notifyUsers(db, userIds, category, payload, excludeUserId) {
     try { brandIcon = iconBasePath() + '/icon-192x192.png'; } catch (_) {}
     const icon = payload.icon || CATEGORY_ICONS[category] || brandIcon;
     const body = JSON.stringify({
-      title: payload.title || 'Arbeitsdoku',
+      title: payload.title || 'Betreuung',
       body: payload.body || '',
       url: payload.url || '/',
       // Was genau gemeint ist ({ art, id[, datum] }) — die App springt beim Antippen dorthin und hebt es
@@ -104,9 +96,9 @@ async function notifyUsers(db, userIds, category, payload, excludeUserId) {
       icon,
     });
 
-    // urgency 'normal' (Standard) — im Alltag nicht dringend; spart Akku und ist fuer SenTec
-    // voellig ausreichend. TTL 1 Tag: aeltere, verpasste Meldungen sind ohnehin veraltet.
-    const sendOpts = { urgency: 'normal', TTL: 86400 };
+    // urgency 'normal' (Standard) spart Akku; `payload.dringend` (Betreuung fällt aus, Krankmeldung
+    // am Morgen) weckt das Gerät sofort. TTL 1 Tag: ältere, verpasste Meldungen sind ohnehin veraltet.
+    const sendOpts = { urgency: payload.dringend ? 'high' : 'normal', TTL: 86400 };
     await Promise.all(subs.map(async (s) => {
       const subscription = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } };
       try {
@@ -126,4 +118,4 @@ async function notifyUsers(db, userIds, category, payload, excludeUserId) {
   }
 }
 
-module.exports = { isEnabled, getPublicKey, managerIds, notifyUsers };
+module.exports = { isEnabled, getPublicKey, notifyUsers, KATEGORIEN, KATEGORIE_IDS };

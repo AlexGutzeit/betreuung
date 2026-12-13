@@ -490,7 +490,7 @@ function markSeen(topic) {
 }
 
 function refreshBadges() {
-  for (const key of ['bulletin', 'notes', 'orders', 'absences', 'konto', 'mitarbeiter', 'meldungen']) {
+  for (const key of ['bulletin', 'notes', 'orders', 'absences', 'konto', 'betreuer', 'meldungen']) {
     const el = document.getElementById('nav-badge-' + key);
     if (!el) continue;
     const n = S.badges[key] || 0;
@@ -1164,7 +1164,7 @@ const TL_SCROLL_TO_HOUR = 6; // Scroll-Position: 6 Uhr oben sichtbar
 const TL_UNTEN_PX = 8;
 
 function isChefOrAdmin() {
-  return S.user && (S.user.role === 'admin' || S.user.role === 'chef');
+  return S.user && (S.user.role === 'admin' || S.user.role === 'leitung');
 }
 
 // Darf offene Bestellungen abschliessen: per Rolle (Admin/Chef/Buchhalter) oder per Einzelrecht.
@@ -1172,7 +1172,7 @@ function isChefOrAdmin() {
 // ZEIGT; verboten wird serverseitig.
 function darfBestellen() {
   if (!S.user) return false;
-  return ['admin', 'chef', 'buchhalter'].includes(S.user.role) || !!S.user.can_order;
+  return ['admin', 'leitung', 'buchhalter'].includes(S.user.role) || !!S.user.can_order;
 }
 
 // Darf das Produktverzeichnis PFLEGEN (umbenennen, Kategorie wechseln, Barcodes umhaengen,
@@ -1183,7 +1183,7 @@ function darfBestellen() {
 // EINLERNEN ist ein eigenes, kleineres Recht — siehe darfArtikelEinlernen() darunter.
 function darfProduktePflegen() {
   if (!S.user) return false;
-  return ['admin', 'chef'].includes(S.user.role) || !!S.user.can_products_edit;
+  return ['admin', 'leitung'].includes(S.user.role) || !!S.user.can_products_edit;
 }
 
 // Darf am Regal neue Artikel/Barcodes EINLERNEN. Gegenstueck zu barcoderecht.js; wie oben gilt:
@@ -1198,7 +1198,7 @@ function darfArtikelEinlernen() {
 }
 
 function canManageProjects() {
-  return S.user && (S.user.role === 'admin' || S.user.role === 'chef');
+  return S.user && (S.user.role === 'admin' || S.user.role === 'leitung');
 }
 
 function canManageUsers() {
@@ -1206,7 +1206,7 @@ function canManageUsers() {
 }
 
 function canViewAll() {
-  return S.user && S.user.role !== 'mitarbeiter';
+  return S.user && S.user.role !== 'betreuer';
 }
 
 function canSeeSettings() {

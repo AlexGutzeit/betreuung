@@ -9,11 +9,11 @@
 #  2. Der Exit-Code kommt vom TESTergebnis, nicht vom letzten Befehl. Vorher meldete ein
 #     erfolgreicher Lauf "failed", weil die letzte Zeile eine nicht zutreffende Bedingung war.
 #
-# Aufruf:  scripts/suite.sh        (Protokoll: /tmp/arbeitsdoku-suite.log)
+# Aufruf:  scripts/suite.sh        (Protokoll: /tmp/betreuung-suite.log)
 set -u
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-LOG="${SUITE_LOG:-/tmp/arbeitsdoku-suite.log}"
-LOCK="/tmp/arbeitsdoku-suite.lock"
+LOG="${SUITE_LOG:-/tmp/betreuung-suite.log}"
+LOCK="/tmp/betreuung-suite.lock"
 
 exec 9>"$LOCK"
 if ! flock -n 9; then echo "ABBRUCH: es laeuft bereits eine Suite (Sperre $LOCK)"; exit 2; fi

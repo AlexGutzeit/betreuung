@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Arbeitsdoku — Sicherung entschlüsseln</title>
+<title>Betreuung — Sicherung entschlüsseln</title>
 <!--
   Der Rettungsweg, wenn die App nicht läuft.
 
@@ -144,7 +144,7 @@
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
       melde('Die Datei <strong>' + dateiname + '.zip</strong> wurde gespeichert — meist im Ordner '
-          + '„Downloads". Sie lässt sich in der Arbeitsdoku unter <em>Einstellungen → Backup</em> '
+          + '„Downloads". Sie lässt sich in der App unter <em>Einstellungen → Backup</em> '
           + 'einspielen.', true);
     } catch (e) {
       melde(e && e.message ? e.message : 'Unbekannter Fehler.', false);

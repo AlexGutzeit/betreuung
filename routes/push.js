@@ -2,15 +2,13 @@ const express = require('express');
 const { getDb } = require('../database/init');
 const { authenticate } = require('../middleware/auth');
 const push = require('../push');
-const { darfBestellen } = require('../bestellrecht');
+const { istTeam } = require('../rechte');
 
 const router = express.Router();
 
-// Digest-Kategorien (zaehlerbasiert) — waehlbar in den geplanten Zusammenfassungen.
-const CATEGORIES = ['orders', 'bulletin', 'notes', 'absences', 'meldungen'];
-// Kategorie-Schalter je Nutzer (push_prefs-Spalten). 'planning' = Planungs-Erinnerungen; es ist
-// ereignisbasiert (kein Zaehler) und daher KEINE Digest-Kategorie, aber ein eigener An/Aus-Schalter.
-const PREF_CATEGORIES = ['orders', 'bulletin', 'notes', 'absences', 'planning', 'meldungen'];
+// Welche Schalter dieses Konto hat: Eltern sehen keine Schalter für Dinge, die sie nie bekommen.
+const kategorienFuer = (user) => push.KATEGORIEN.filter(k => k.fuer.includes(istTeam(user) ? 'team' : 'eltern'));
+const SPALTEN = push.KATEGORIE_IDS.join(', ');
 
 // Oeffentlicher VAPID-Key, den der Browser zum Abonnieren braucht. 503 wenn Push aus ist.
 router.get('/key', authenticate, (req, res) => {
@@ -45,33 +43,34 @@ router.post('/unsubscribe', authenticate, (req, res) => {
   res.json({ success: true });
 });
 
-// Kategorie-Schalter des Nutzers lesen (fehlende Zeile = alles an).
+// Kategorie-Schalter des Nutzers lesen (fehlende Zeile = alles an). `kategorien` nennt der Oberfläche,
+// welche Schalter es für dieses Konto gibt und wie sie heißen — damit die Liste nur HIER steht.
 router.get('/prefs', authenticate, (req, res) => {
   const db = getDb();
-  const row = db.prepare('SELECT orders, bulletin, notes, absences, planning, meldungen FROM push_prefs WHERE user_id = ?').get(req.user.id);
+  const row = db.prepare(`SELECT ${SPALTEN} FROM push_prefs WHERE user_id = ?`).get(req.user.id);
+  const eigene = kategorienFuer(req.user);
   const out = {};
-  for (const c of PREF_CATEGORIES) out[c] = row ? (row[c] === 1 || row[c] == null) : true;
-  res.json(out);
+  for (const k of eigene) out[k.id] = row ? (row[k.id] === 1 || row[k.id] == null) : true;
+  res.json({ ...out, kategorien: eigene.map(k => ({ id: k.id, name: k.name })) });
 });
 
-// Kategorie-Schalter setzen (nur die mitgesendeten Kategorien aendern).
+// Kategorie-Schalter setzen (nur die mitgesendeten ändern sich).
 router.put('/prefs', authenticate, (req, res) => {
   const db = getDb();
   const body = req.body || {};
-  const cur = db.prepare('SELECT orders, bulletin, notes, absences, planning, meldungen FROM push_prefs WHERE user_id = ?').get(req.user.id) || {};
+  const cur = db.prepare(`SELECT ${SPALTEN} FROM push_prefs WHERE user_id = ?`).get(req.user.id) || {};
+  const erlaubt = new Set(kategorienFuer(req.user).map(k => k.id));
   const val = (c) => {
-    if (c in body) return body[c] ? 1 : 0;
+    if (erlaubt.has(c) && c in body) return body[c] ? 1 : 0;
     return cur[c] != null ? cur[c] : 1;
   };
+  const ids = push.KATEGORIE_IDS;
   db.prepare(
-    `INSERT INTO push_prefs (user_id, orders, bulletin, notes, absences, planning, meldungen)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET orders = excluded.orders,
-       bulletin = excluded.bulletin, notes = excluded.notes, absences = excluded.absences,
-       planning = excluded.planning, meldungen = excluded.meldungen`
-  ).run(req.user.id, val('orders'), val('bulletin'), val('notes'), val('absences'), val('planning'), val('meldungen'));
+    `INSERT INTO push_prefs (user_id, ${SPALTEN}) VALUES (?, ${ids.map(() => '?').join(', ')})
+     ON CONFLICT(user_id) DO UPDATE SET ${ids.map(c => `${c} = excluded.${c}`).join(', ')}`
+  ).run(req.user.id, ...ids.map(val));
   const out = {};
-  for (const c of PREF_CATEGORIES) out[c] = val(c) === 1;
+  for (const c of erlaubt) out[c] = val(c) === 1;
   res.json(out);
 });
 
@@ -87,97 +86,6 @@ router.post('/test', authenticate, async (req, res) => {
     body: 'Push funktioniert auf diesem Gerät. 🎉',
     url: '/',
   }, null);
-  res.json({ success: true });
-});
-
-// ===== Geplante Zusammenfassungen (Digest-Push) =====
-const { ZEIT_RE: TIME_RE } = require('../zeit');
-const NAME_MAX = 40;
-const scheduleOut = (r) => ({
-  id: r.id,
-  name: r.name || '',
-  weekdays: String(r.weekdays || '').split(',').filter(Boolean).map(Number),
-  time: r.time,
-  cats: String(r.cats || '').split(',').filter(Boolean),
-  paused: r.paused === 1,
-});
-// Eingabe validieren/normalisieren. Gibt {error} oder {name,weekdays,time,cats}.
-//
-// Zweiter Parameter ist der GANZE Nutzer, nicht nur seine Rolle: Ob „Bestellungen" erlaubt ist,
-// haengt am Recht `can_order` — eine Rolle allein beantwortet die Frage nicht. Bis zum 28.08.2026
-// stand hier `role === 'chef' || role === 'admin'`. Das verwarf die Kategorie still: Wer sie
-// allein waehlte, bekam „Mindestens eine Kategorie erforderlich"; wer sie mit einer zweiten
-// waehlte, speicherte und fand nur die zweite wieder (Alex, mit Bildschirmfoto). Betroffen waren
-// Rechteinhaber UND der Buchhalter.
-function normalizeSchedule(body, user) {
-  const name = (typeof body.name === 'string' ? body.name.trim() : '').slice(0, NAME_MAX);
-  const days = [...new Set((Array.isArray(body.weekdays) ? body.weekdays : []).map(Number).filter(n => n >= 1 && n <= 7))].sort((a, b) => a - b);
-  const time = (typeof body.time === 'string' && TIME_RE.test(body.time)) ? body.time : null;
-  const canOrders = darfBestellen(user);
-  const cats = [...new Set((Array.isArray(body.cats) ? body.cats : []).filter(c => CATEGORIES.includes(c)))]
-    .filter(c => c !== 'orders' || canOrders);
-  if (!days.length) return { error: 'Mindestens ein Wochentag erforderlich' };
-  if (!time) return { error: 'Ungültige Uhrzeit (erwartet HH:MM)' };
-  if (!cats.length) return { error: 'Mindestens eine Kategorie erforderlich' };
-  return { name, weekdays: days.join(','), time, cats: cats.join(',') };
-}
-
-// Eigene Pläne + Global-Pause-Status
-router.get('/summaries', authenticate, (req, res) => {
-  const db = getDb();
-  const rows = db.prepare('SELECT * FROM summary_schedules WHERE user_id = ? ORDER BY time, id').all(req.user.id);
-  const pref = db.prepare('SELECT summaries_paused FROM push_prefs WHERE user_id = ?').get(req.user.id);
-  res.json({ schedules: rows.map(scheduleOut), pausedAll: !!(pref && pref.summaries_paused === 1) });
-});
-
-// Neuen Plan anlegen
-router.post('/summaries', authenticate, (req, res) => {
-  const norm = normalizeSchedule(req.body || {}, req.user);
-  if (norm.error) return res.status(400).json({ error: norm.error });
-  const db = getDb();
-  const r = db.prepare(
-    'INSERT INTO summary_schedules (user_id, name, weekdays, time, cats, paused) VALUES (?, ?, ?, ?, ?, 0)'
-  ).run(req.user.id, norm.name, norm.weekdays, norm.time, norm.cats);
-  const row = db.prepare('SELECT * FROM summary_schedules WHERE id = ?').get(r.lastInsertRowid);
-  res.status(201).json({ schedule: scheduleOut(row) });
-});
-
-// Global-Pause (Urlaub) — MUSS vor '/summaries/:id' stehen.
-router.put('/summaries/pause-all', authenticate, (req, res) => {
-  const db = getDb();
-  const paused = req.body && req.body.paused ? 1 : 0;
-  db.prepare(
-    `INSERT INTO push_prefs (user_id, summaries_paused) VALUES (?, ?)
-     ON CONFLICT(user_id) DO UPDATE SET summaries_paused = excluded.summaries_paused`
-  ).run(req.user.id, paused);
-  res.json({ pausedAll: paused === 1 });
-});
-
-// Plan bearbeiten (Felder und/oder Einzel-Pause) — nur eigene
-router.put('/summaries/:id', authenticate, (req, res) => {
-  const db = getDb();
-  const row = db.prepare('SELECT * FROM summary_schedules WHERE id = ? AND user_id = ?').get(req.params.id, req.user.id);
-  if (!row) return res.status(404).json({ error: 'Plan nicht gefunden' });
-  const body = req.body || {};
-  // Feld-Änderung (Wochentage/Zeit/Kategorien) nur, wenn mindestens eines mitgeschickt wird.
-  if (body.name !== undefined || body.weekdays !== undefined || body.time !== undefined || body.cats !== undefined) {
-    const cur = scheduleOut(row);
-    const norm = normalizeSchedule({ name: body.name ?? cur.name, weekdays: body.weekdays ?? cur.weekdays, time: body.time ?? row.time, cats: body.cats ?? cur.cats }, req.user);
-    if (norm.error) return res.status(400).json({ error: norm.error });
-    db.prepare('UPDATE summary_schedules SET name = ?, weekdays = ?, time = ?, cats = ? WHERE id = ?').run(norm.name, norm.weekdays, norm.time, norm.cats, row.id);
-  }
-  if (body.paused !== undefined) {
-    db.prepare('UPDATE summary_schedules SET paused = ? WHERE id = ?').run(body.paused ? 1 : 0, row.id);
-  }
-  const updated = db.prepare('SELECT * FROM summary_schedules WHERE id = ?').get(row.id);
-  res.json({ schedule: scheduleOut(updated) });
-});
-
-// Plan löschen — nur eigene
-router.delete('/summaries/:id', authenticate, (req, res) => {
-  const db = getDb();
-  const r = db.prepare('DELETE FROM summary_schedules WHERE id = ? AND user_id = ?').run(req.params.id, req.user.id);
-  if (r.changes === 0) return res.status(404).json({ error: 'Plan nicht gefunden' });
   res.json({ success: true });
 });
 

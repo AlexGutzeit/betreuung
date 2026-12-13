@@ -7,16 +7,13 @@ const multer = require('multer');
 const { getDb } = require('../database/init');
 const { authenticate, authorize } = require('../middleware/auth');
 const { berlinNow, logAudit } = require('../audit');
+const rechte = require('../rechte');
 
 const router = express.Router();
 
-// Darf Dokumente verwalten (hochladen, Ordner/Dateien anlegen/aendern/loeschen):
-// Admin, Chef oder ein Benutzer mit explizitem Upload-Recht (can_upload).
-function canManageDocs(req, res, next) {
-  const u = req.user;
-  if (u && (u.role === 'admin' || u.role === 'chef' || u.can_upload)) return next();
-  return res.status(403).json({ error: 'Keine Berechtigung' });
-}
+// Darf Dokumente verwalten (hochladen, Ordner/Dateien anlegen, ändern, löschen): Leitung, Admin oder
+// ein Betreuer mit dem Recht „Dokumente ablegen" — die Regel steht in rechte.js.
+const canManageDocs = rechte.nur(rechte.darfHochladen);
 
 const storageDir = path.join(__dirname, '..', 'storage', 'documents');
 function ensureStorageDir() { if (!fs.existsSync(storageDir)) fs.mkdirSync(storageDir, { recursive: true }); }
@@ -119,8 +116,26 @@ function contentMatchesExt(filePath, ext) {
 }
 
 function folderRow(db, id) {
-  return db.prepare('SELECT id, name, parent_id FROM doc_folders WHERE id = ?').get(id);
+  return db.prepare('SELECT id, name, parent_id, COALESCE(fuer_eltern, 0) AS fuer_eltern FROM doc_folders WHERE id = ?').get(id);
 }
+
+// ── Was Eltern sehen ──────────────────────────────────────────────────────────────────────────
+// Die Ablage gehört dem Team. Eltern sehen nur, was in einem Ordner der OBERSTEN Ebene liegt, der
+// ausdrücklich „für Eltern sichtbar" ist — samt allem darunter. Der Haken steht also an genau einer
+// Stelle je Ast; ein Unterordner kann nicht versehentlich mehr oder weniger zeigen als sein Ast.
+// Dateien direkt in der obersten Ebene sehen Eltern nie.
+function wurzelVon(db, folderId) {
+  let cur = folderId ? folderRow(db, folderId) : null;
+  const guard = new Set();
+  while (cur && cur.parent_id && !guard.has(cur.id)) { guard.add(cur.id); cur = folderRow(db, cur.parent_id); }
+  return cur;
+}
+function fuerElternSichtbar(db, folderId) {
+  const w = wurzelVon(db, folderId);
+  return !!(w && w.fuer_eltern);
+}
+// Darf dieses Konto den Ordner (null = oberste Ebene) sehen?
+const darfOrdnerSehen = (db, user, folderId) => rechte.istTeam(user) || folderId === null || fuerElternSichtbar(db, folderId);
 // Breadcrumb von Wurzel bis zum aktuellen Ordner
 function buildBreadcrumb(db, folderId) {
   const crumbs = [];
@@ -134,19 +149,21 @@ function buildBreadcrumb(db, folderId) {
   return crumbs;
 }
 
-// Inhalt eines Ordners (oder Wurzel) — alle eingeloggten Nutzer
+// Inhalt eines Ordners (oder der obersten Ebene) — das Team alles, Eltern die für sie sichtbaren Äste
 router.get('/', authenticate, (req, res) => {
   const db = getDb();
   const folderId = req.query.folder_id ? Number(req.query.folder_id) : null;
-  if (folderId && !folderRow(db, folderId)) {
+  const team = rechte.istTeam(req.user);
+  // Für Eltern gibt es einen nicht sichtbaren Ordner nicht (404, nicht 403)
+  if (folderId && (!folderRow(db, folderId) || !darfOrdnerSehen(db, req.user, folderId))) {
     return res.status(404).json({ error: 'Ordner nicht gefunden' });
   }
   const folders = db.prepare(`
-    SELECT f.id, f.name, f.parent_id, f.created_at, u.name as created_by_name,
+    SELECT f.id, f.name, f.parent_id, COALESCE(f.fuer_eltern, 0) AS fuer_eltern, f.created_at, u.name as created_by_name,
            (SELECT COUNT(*) FROM doc_folders sf WHERE sf.parent_id = f.id) as subfolder_count,
            (SELECT COUNT(*) FROM documents d WHERE d.folder_id = f.id) as document_count
     FROM doc_folders f LEFT JOIN users u ON f.created_by = u.id
-    WHERE f.parent_id IS ?
+    WHERE f.parent_id IS ?${(!team && folderId === null) ? ' AND COALESCE(f.fuer_eltern, 0) = 1' : ''}
     ORDER BY f.name COLLATE NOCASE
   `).all(folderId);
   const documents = db.prepare(`
@@ -159,13 +176,16 @@ router.get('/', authenticate, (req, res) => {
   res.json({
     folder: folderId ? folderRow(db, folderId) : null,
     breadcrumb: buildBreadcrumb(db, folderId),
-    folders, documents,
-    storage: { used: totalUsedBytes(db), limit: getStorageLimit(db), fileLimit: getFileLimit(db) },
+    // Lose Dateien der obersten Ebene sind Sache des Teams
+    folders, documents: (!team && folderId === null) ? [] : documents,
+    // Ob der Ast, in dem man steht, für Eltern sichtbar ist — das Team sieht es in jedem Ordner angezeigt
+    fuer_eltern: folderId ? fuerElternSichtbar(db, folderId) : false,
+    ...(team ? { storage: { used: totalUsedBytes(db), limit: getStorageLimit(db), fileLimit: getFileLimit(db) } } : {}),
   });
 });
 
-// Alle Ordner flach (fuer den Verschieben-Auswahlbaum) — alle eingeloggten Nutzer
-router.get('/folders/all', authenticate, (req, res) => {
+// Alle Ordner flach (für den Verschieben-Auswahlbaum) — nur das Team
+router.get('/folders/all', authenticate, rechte.nurTeam, (req, res) => {
   const db = getDb();
   const folders = db.prepare('SELECT id, name, parent_id FROM doc_folders ORDER BY name COLLATE NOCASE').all();
   res.json({ folders });
@@ -179,8 +199,11 @@ router.post('/folders', authenticate, canManageDocs, (req, res) => {
   if (!name) return res.status(400).json({ error: 'Name erforderlich' });
   if (name.length > NAME_MAX) return res.status(400).json({ error: `Name zu lang (max. ${NAME_MAX})` });
   if (parentId && !folderRow(db, parentId)) return res.status(400).json({ error: 'Übergeordneter Ordner nicht gefunden' });
-  const r = db.prepare('INSERT INTO doc_folders (name, parent_id, created_by, created_at) VALUES (?, ?, ?, ?)')
-    .run(name, parentId, req.user.id, berlinNow());
+  // „Für Eltern sichtbar" gibt es nur in der obersten Ebene (siehe oben)
+  const fuerEltern = (!parentId && req.body.fuer_eltern) ? 1 : 0;
+  const r = db.prepare('INSERT INTO doc_folders (name, parent_id, fuer_eltern, created_by, created_at) VALUES (?, ?, ?, ?, ?)')
+    .run(name, parentId, fuerEltern, req.user.id, berlinNow());
+  if (fuerEltern) logAudit(db, { userId: req.user.id, username: req.user.username, action: 'ordner_freigabe', details: `Ordner „${name}" für Eltern sichtbar angelegt`, ip: req.ip });
   res.status(201).json({ folder: folderRow(db, r.lastInsertRowid) });
 });
 
@@ -192,7 +215,15 @@ router.put('/folders/:id', authenticate, canManageDocs, (req, res) => {
   const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
   if (!name) return res.status(400).json({ error: 'Name erforderlich' });
   if (name.length > NAME_MAX) return res.status(400).json({ error: `Name zu lang (max. ${NAME_MAX})` });
-  db.prepare('UPDATE doc_folders SET name = ? WHERE id = ?').run(name, req.params.id);
+  // Freigabe für Eltern: nur in der obersten Ebene, und jede Änderung steht im Protokoll — damit später
+  // nachvollziehbar ist, seit wann Eltern einen Ordner sehen konnten.
+  let fuerEltern = folder.fuer_eltern;
+  if (req.body.fuer_eltern !== undefined && !folder.parent_id) fuerEltern = req.body.fuer_eltern ? 1 : 0;
+  db.prepare('UPDATE doc_folders SET name = ?, fuer_eltern = ? WHERE id = ?').run(name, fuerEltern, req.params.id);
+  if (fuerEltern !== folder.fuer_eltern) {
+    logAudit(db, { userId: req.user.id, username: req.user.username, action: 'ordner_freigabe',
+      details: `Ordner „${name}": für Eltern ${fuerEltern ? 'sichtbar' : 'nicht mehr sichtbar'}`, ip: req.ip });
+  }
   res.json({ folder: folderRow(db, req.params.id) });
 });
 
@@ -209,7 +240,10 @@ router.put('/folders/:id/move', authenticate, canManageDocs, (req, res) => {
       return res.status(400).json({ error: 'Ordner kann nicht in sich selbst oder einen Unterordner verschoben werden' });
     }
   }
-  db.prepare('UPDATE doc_folders SET parent_id = ? WHERE id = ?').run(target, folder.id);
+  // Wandert ein freigegebener Ordner in einen anderen hinein, gilt dort die Freigabe des neuen Astes —
+  // sein eigener Haken hätte keine Wirkung mehr und wird deshalb entfernt (sonst käme er beim
+  // Zurückschieben in die oberste Ebene unbemerkt wieder zum Tragen).
+  db.prepare('UPDATE doc_folders SET parent_id = ?, fuer_eltern = CASE WHEN ? IS NULL THEN fuer_eltern ELSE 0 END WHERE id = ?').run(target, target, folder.id);
   res.json({ success: true });
 });
 
@@ -356,11 +390,12 @@ router.delete('/:id', authenticate, canManageDocs, (req, res) => {
   res.json({ success: true });
 });
 
-// Datei herunterladen (alle eingeloggten Nutzer) — immer als Attachment, nie inline
+// Datei herunterladen — immer als Attachment, nie inline. Eltern nur aus den für sie sichtbaren Ästen;
+// die Prüfung steht HIER noch einmal, weil die Nummer eines Dokuments leicht zu raten ist.
 router.get('/:id/download', authenticate, (req, res) => {
   const db = getDb();
   const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(req.params.id);
-  if (!doc) return res.status(404).json({ error: 'Dokument nicht gefunden' });
+  if (!doc || (!rechte.istTeam(req.user) && !fuerElternSichtbar(db, doc.folder_id))) return res.status(404).json({ error: 'Dokument nicht gefunden' });
   const filePath = path.resolve(storageDir, doc.stored_name);
   if (!filePath.startsWith(path.resolve(storageDir) + path.sep) || !fs.existsSync(filePath)) {
     return res.status(404).json({ error: 'Datei nicht gefunden' });

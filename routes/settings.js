@@ -11,6 +11,8 @@ const { istUhrzeit } = require('../zeit');
 const zf = require('../zweifaktor');
 const totp = require('../totp');
 const { MODI, cacheVergessen } = require('../zweifaktor');
+const { istTeam } = require('../rechte');
+const feiertage = require('../feiertage');
 
 const router = express.Router();
 
@@ -81,7 +83,7 @@ router.get('/weather', authenticate, async (req, res) => {
     const query = zip && city ? `${zip} ${city}` : (city || zip);
     const geoRes = await fetch(
       `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(query)}&format=json&limit=1`,
-      { headers: { 'User-Agent': 'Arbeitsdoku/1.0' } }
+      { headers: { 'User-Agent': 'Betreuung/1.0' } }
     );
     const geoData = await geoRes.json();
     if (!geoData.length) return res.json({ error: 'Ort nicht gefunden', city: city || zip });
@@ -108,23 +110,29 @@ router.get('/weather', authenticate, async (req, res) => {
   }
 });
 
-// Arbeitszeit-Vorgaben mit Rueckfall. EINE Stelle, damit Zeiteintrag, Planung und Mitarbeiter-Dialog
-// nie auseinanderlaufen. Die Vorgaben entsprechen dem, was bisher fest im Code stand (07:00-15:30,
-// 30 min Pause) — solange nichts umgestellt wird, aendert sich fuer niemanden etwas.
-function arbeitszeitVorgaben(db) {
+// Was JEDER Angemeldete über den Betrieb wissen muss, damit seine Formulare richtig vorbelegt sind — ein
+// eigener, schmaler Endpunkt statt GET '/' (das ist Leitung/Admin vorbehalten und liefert alles).
+// Eltern bekommen nur, was sie brauchen; die Auswahllisten für Steckbrief und Vorrat sind Sache des Teams.
+const zeilen = (text) => String(text || '').split('\n').map(z => z.trim()).filter(Boolean);
+function betriebsWerte(db, user) {
   const lies = (k) => { try { return db.prepare('SELECT value FROM settings WHERE key = ?').get(k)?.value; } catch (_) { return undefined; } };
-  const beginn = lies('work_start_default');
-  const stunden = Number(String(lies('work_hours_per_day') ?? '').replace(',', '.'));
-  const pause = parseInt(lies('break_minutes_default'), 10);
-  return {
-    work_start_default: istUhrzeit(beginn) ? beginn : '07:00',
-    work_hours_per_day: (stunden > 0 && stunden <= 24) ? stunden : 8,
-    break_minutes_default: (Number.isFinite(pause) && pause >= 0 && pause <= 480) ? pause : 30,
+  const von = lies('betreuung_von'), bis = lies('betreuung_bis'), erinnerung = lies('erinnerung_uhrzeit');
+  const aus = {
+    name: lies('company_name') || '',
+    betreuung_von: istUhrzeit(von) ? von : '07:30',
+    betreuung_bis: istUhrzeit(bis) ? bis : '15:00',
+    erinnerung_uhrzeit: istUhrzeit(erinnerung) ? erinnerung : '18:00',
+    bundesland: feiertage.LAENDER[lies('bundesland')] ? lies('bundesland') : '',
   };
+  if (istTeam(user)) {
+    aus.einwilligungen = zeilen(lies('einwilligungen_liste'));
+    aus.vorrat_vorschlaege = zeilen(lies('vorrat_vorschlaege'));
+  }
+  return aus;
 }
 
 // Einstellungen abrufen
-router.get('/', authenticate, authorize('chef'), (req, res) => {
+router.get('/', authenticate, authorize('leitung'), (req, res) => {
   const db = getDb();
   const rows = db.prepare('SELECT key, value FROM settings').all();
   const settings = {};
@@ -134,23 +142,20 @@ router.get('/', authenticate, authorize('chef'), (req, res) => {
   res.json({ settings });
 });
 
-// Arbeitszeit-Vorgaben der Firma — fuer JEDEN Angemeldeten lesbar.
-// Bewusst ein eigener, schmaler Endpunkt statt GET '/' (das ist Chef/Admin-only und liefert alles,
-// inklusive Branding und Rechtstexten). Ein Mitarbeiter braucht nur diese drei Werte, damit sein
-// Zeiteintrags-Formular und die Planung richtig vorbelegt werden.
-router.get('/arbeitszeit', authenticate, (req, res) => {
-  res.json({ arbeitszeit: arbeitszeitVorgaben(getDb()) });
+router.get('/betrieb', authenticate, (req, res) => {
+  res.json({ betrieb: betriebsWerte(getDb(), req.user) });
 });
 
 // Einstellungen aktualisieren
-router.put('/', authenticate, authorize('chef'), (req, res) => {
+router.put('/', authenticate, authorize('leitung'), (req, res) => {
   const db = getDb();
   const {
     company_name, company_street, company_zip, company_city,
     app_name, app_short_name, theme_color, background_color,
     legal_impressum, legal_datenschutz,
-    work_start_default, work_hours_per_day, break_minutes_default,
-    twofa_admin, twofa_chef, twofa_buchhalter, twofa_mitarbeiter,
+    betreuung_von, betreuung_bis, erinnerung_uhrzeit, bundesland,
+    einwilligungen_liste, vorrat_vorschlaege,
+    twofa_admin, twofa_leitung, twofa_betreuer, twofa_eltern,
     notiz_gaeste,
   } = req.body;
   if (notiz_gaeste !== undefined && !['an', 'aus'].includes(notiz_gaeste)) {
@@ -178,22 +183,27 @@ router.put('/', authenticate, authorize('chef'), (req, res) => {
     }
   }
 
-  // Arbeitszeit-Vorgaben pruefen, bevor sie gespeichert werden — sonst stuende spaeter eine
-  // unmoegliche Vorbelegung im Formular.
-  if (work_start_default !== undefined && work_start_default !== '' && !istUhrzeit(work_start_default)) {
-    return res.status(400).json({ error: 'Arbeitsbeginn: erwartet HH:MM (00:00 bis 23:59)' });
+  // Betriebswerte prüfen, bevor sie gespeichert werden — sonst stünde später eine unmögliche
+  // Vorbelegung im Formular oder die Erinnerung käme nie.
+  for (const [wert, name] of [[betreuung_von, 'Betreuung von'], [betreuung_bis, 'Betreuung bis'], [erinnerung_uhrzeit, 'Erinnerung am Vorabend']]) {
+    if (wert !== undefined && wert !== '' && !istUhrzeit(wert)) {
+      return res.status(400).json({ error: `${name}: erwartet HH:MM (00:00 bis 23:59)` });
+    }
   }
-  if (work_hours_per_day !== undefined && work_hours_per_day !== '') {
-    const h = Number(String(work_hours_per_day).replace(',', '.'));
-    if (!(h > 0 && h <= 24)) return res.status(400).json({ error: 'Arbeitszeit pro Tag: erwartet eine Zahl zwischen 0 und 24' });
+  if (betreuung_von && betreuung_bis && betreuung_bis <= betreuung_von) {
+    return res.status(400).json({ error: 'Die übliche Betreuungszeit muss nach ihrem Beginn enden.' });
   }
-  if (break_minutes_default !== undefined && break_minutes_default !== '') {
-    const m = Number(break_minutes_default);
-    if (!Number.isInteger(m) || m < 0 || m > 480) return res.status(400).json({ error: 'Pause pro Tag: erwartet ganze Minuten zwischen 0 und 480' });
+  if (bundesland !== undefined && bundesland !== '' && !feiertage.LAENDER[bundesland]) {
+    return res.status(400).json({ error: 'Unbekanntes Bundesland.' });
+  }
+  for (const [wert, name] of [[einwilligungen_liste, 'Einwilligungen'], [vorrat_vorschlaege, 'Vorschläge für den Vorrat']]) {
+    if (wert !== undefined && (typeof wert !== 'string' || wert.length > 4000)) {
+      return res.status(400).json({ error: `${name}: höchstens 4000 Zeichen` });
+    }
   }
 
   // Zwei-Faktor-Pflicht je Rolle
-  const zweiFaktorFelder = { twofa_admin, twofa_chef, twofa_buchhalter, twofa_mitarbeiter };
+  const zweiFaktorFelder = { twofa_admin, twofa_leitung, twofa_betreuer, twofa_eltern };
   for (const [key, wert] of Object.entries(zweiFaktorFelder)) {
     if (wert === undefined) continue;
     if (!MODI.includes(wert)) {
@@ -201,7 +211,7 @@ router.put('/', authenticate, authorize('chef'), (req, res) => {
     }
   }
   // Die Pflicht fuer die ADMIN-Rolle darf nur ein Admin aendern. Sonst koennte ein Chef —
-  // PUT /api/settings steht auf authorize('chef') — ausgerechnet die Absicherung des staerksten
+  // PUT /api/settings steht auf authorize('leitung') — ausgerechnet die Absicherung des staerksten
   // Kontos abschalten. Gleiche Ueberlegung wie beim Passwort-Zuruecksetzen in routes/users.js.
   if (twofa_admin !== undefined && req.user.role !== 'admin') {
     return res.status(403).json({ error: 'Die Zwei-Faktor-Pflicht für Administratoren kann nur ein Administrator ändern.' });
@@ -263,7 +273,8 @@ router.put('/', authenticate, authorize('chef'), (req, res) => {
     company_name, company_street, company_zip, company_city,
     app_name, app_short_name, theme_color, background_color,
     legal_impressum, legal_datenschutz,
-    work_start_default, work_hours_per_day, break_minutes_default,
+    betreuung_von, betreuung_bis, erinnerung_uhrzeit, bundesland,
+    einwilligungen_liste, vorrat_vorschlaege,
     notiz_gaeste,
     ...zweiFaktorFelder,
   };
@@ -302,7 +313,7 @@ router.put('/', authenticate, authorize('chef'), (req, res) => {
 //   · PNG bleibt PNG (Transparenz), JPEG bleibt JPEG; größer als LOGO_KANTE wird verkleinert, nie vergrößert.
 //   · EXIF samt Standort, Kommentare und Angehängtes fallen weg; die Ausrichtung wird vorher angewendet.
 //   · Scheitert etwas, bleiben Einstellung und bisheriges Logo, wie sie waren.
-router.post('/logo', authenticate, authorize('chef'), logoUpload, async (req, res) => {
+router.post('/logo', authenticate, authorize('leitung'), logoUpload, async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'Keine Datei hochgeladen' });
   }
@@ -338,7 +349,7 @@ router.post('/logo', authenticate, authorize('chef'), logoUpload, async (req, re
 });
 
 // Logo löschen
-router.delete('/logo', authenticate, authorize('chef'), (req, res) => {
+router.delete('/logo', authenticate, authorize('leitung'), (req, res) => {
   const db = getDb();
   const logo = db.prepare('SELECT value FROM settings WHERE key = ?').get('company_logo');
 
@@ -369,7 +380,7 @@ router.put('/branding-limit', authenticate, authorize('admin'), (req, res) => {
 
 // App-Icon-Upload: Master in uploads/icons/master.png speichern, alle PWA-Groessen generieren.
 // Per-Request-Multer mit dem (konfigurierbaren) Branding-Limit.
-router.post('/app-icon', authenticate, authorize('chef'), (req, res) => {
+router.post('/app-icon', authenticate, authorize('leitung'), (req, res) => {
   const limit = getBrandingFileLimit(getDb());
   const iconUpload = multer({ dest: path.join(__dirname, '..', 'uploads', 'tmp'), limits: { fileSize: limit }, fileFilter: brandingFileFilter });
   iconUpload.single('icon')(req, res, async (err) => {
@@ -416,7 +427,7 @@ router.post('/app-icon', authenticate, authorize('chef'), (req, res) => {
 });
 
 // App-Icon zuruecksetzen: alle Custom-Icons loeschen, app_icon_master entfernen
-router.delete('/app-icon', authenticate, authorize('chef'), (req, res) => {
+router.delete('/app-icon', authenticate, authorize('leitung'), (req, res) => {
   try {
     if (fs.existsSync(iconsDir)) {
       for (const f of fs.readdirSync(iconsDir)) {

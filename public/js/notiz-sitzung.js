@@ -418,7 +418,7 @@ function notizWegeApp(id, projektId = null, eingebettet = null) {
       { value: 'kopie', label: '📋  Stand als eigene Notiz' },
       { value: 'erinnern', label: '🔔  Erinnern' },
       // Gäste: eigene Notiz → die Eigentümerin; Projektnotiz → Chef und Admin
-      ...((projektId ? ['chef', 'admin'].includes(S.user && S.user.role) : zugriff === 'owner') ? [{ value: 'gaeste', label: '🔗  Gäste verwalten' }] : []),
+      ...((projektId ? ['leitung', 'admin'].includes(S.user && S.user.role) : zugriff === 'owner') ? [{ value: 'gaeste', label: '🔗  Gäste verwalten' }] : []),
     ],
     menueExtra: (wahl) => {
       if (wahl === 'kopie') { notizKopieAnlegen(id); return true; }

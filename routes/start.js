@@ -1,0 +1,108 @@
+// Die Startseite: alles, was man beim Öffnen der App wissen will, in EINER Antwort.
+//
+// Eltern:  Was ist heute und morgen mit meinem Kind — ist offen, was muss ich mitbringen, was will die
+//          Betreuung von mir (Vorrat, Aushang bestätigen, zusagen)?
+// Team:    Wer kommt heute, wer fehlt, wer holt ab — und was liegt an.
+//
+// Nichts hier ist eine eigene Regel: Die Bausteine kommen aus den Routen, die auch die Einzelseiten
+// bedienen (Tagesübersicht, Kalender, Abwesenheit). So zeigt die Startseite nie etwas anderes als die
+// Seite dahinter.
+const express = require('express');
+const { getDb } = require('../database/init');
+const { authenticate } = require('../middleware/auth');
+const rechte = require('../rechte');
+const b = require('../betreuung');
+const termine = require('./termine');
+const { tagesUebersicht } = require('./tag');
+const { berlinHeute } = require('../zeit');
+
+const router = express.Router();
+
+/** Der nächste Tag, an dem betreut wird (Mo–Fr, kein Feiertag, kein Schließtag) — ab `datum` gesucht. */
+function naechsterBetreuungstag(db, datum) {
+  for (let i = 0, d = datum; i < 30; i++, d = b.tagPlus(d, 1)) {
+    if (b.wochentag(d) <= 5 && !b.freierTag(db, d)) return d;
+  }
+  return datum;
+}
+
+function fuerEltern(db, user, heute, morgen) {
+  const kinder = rechte.kinderVon(db, user);
+  const ids = kinder.map(k => k.id);
+  const platz = ids.map(() => '?').join(',') || 'NULL';
+  const abwesend = b.abwesenheitenIm(db, heute, morgen, ids);
+  const anwesend = new Map(db.prepare(`SELECT * FROM anwesenheit WHERE datum = ? AND kind_id IN (${platz})`).all(heute, ...ids).map(a => [a.kind_id, a]));
+  const abholung = db.prepare(`SELECT * FROM abholungen WHERE datum >= ? AND datum <= ? AND kind_id IN (${platz}) ORDER BY datum`).all(heute, morgen, ...ids);
+  const vorrat = db.prepare(`SELECT id, kind_id, text FROM vorrat WHERE status = 'offen' AND kind_id IN (${platz}) ORDER BY created_at`).all(...ids);
+  const notizen = new Map(db.prepare(`SELECT * FROM tagesnotizen WHERE datum = ? AND kind_id IN (${platz})`).all(heute, ...ids).map(n => [n.kind_id, n]));
+
+  const tagFuer = (k, datum) => {
+    const w = abwesend.find(a => a.kind_id === k.id && a.von <= datum && a.bis >= datum);
+    const h = abholung.find(a => a.kind_id === k.id && a.datum === datum);
+    return {
+      in_betreuung: rechte.inBetreuung(k, datum),
+      gebucht: b.freierTag(db, datum) ? null : b.gebuchtAm(k, datum),
+      abwesend: w ? { id: w.id, art: w.art, von: w.von, bis: w.bis } : null,
+      abholung: h ? { id: h.id, wer: h.wer, uhrzeit: h.uhrzeit } : null,
+    };
+  };
+  return {
+    kinder: kinder.map(k => {
+      const a = anwesend.get(k.id), n = notizen.get(k.id);
+      return {
+        id: k.id, vorname: k.vorname, name: b.kindName(k),
+        heute: { ...tagFuer(k, heute), gebracht: a ? a.gebracht : null, abgeholt: a ? a.abgeholt : null },
+        morgen: tagFuer(k, morgen),
+        vorrat: vorrat.filter(v => v.kind_id === k.id).map(v => ({ id: v.id, text: v.text })),
+        tagesnotiz: n ? { essen: n.essen || '', schlaf_von: n.schlaf_von, schlaf_bis: n.schlaf_bis, stimmung: n.stimmung || '', text: n.text || '' } : null,
+      };
+    }),
+    // Aushänge, die noch bestätigt werden wollen
+    bestaetigen: user.familie_id ? db.prepare(`SELECT b.id, b.title FROM bulletin_entries b WHERE b.bestaetigen = 1 AND COALESCE(b.nur_team, 0) = 0
+      AND NOT EXISTS (SELECT 1 FROM bulletin_gelesen g JOIN users u ON u.id = g.user_id
+        WHERE g.entry_id = b.id AND u.familie_id = ? AND g.bestaetigt_am >= b.updated_at) ORDER BY b.created_at DESC`).all(user.familie_id) : [],
+  };
+}
+
+function fuerTeam(db, heute, morgen) {
+  const tag = tagesUebersicht(db, heute);
+  const dann = tagesUebersicht(db, morgen);
+  return {
+    tag: { zahlen: tag.zahlen, frei: tag.frei,
+      abwesend: tag.kinder.filter(k => k.abwesend).map(k => ({ id: k.id, vorname: k.vorname, art: k.abwesend.art, bis: k.abwesend.bis })),
+      abholungen: tag.kinder.filter(k => k.abholung).map(k => ({ id: k.id, vorname: k.vorname, wer: k.abholung.wer, uhrzeit: k.abholung.uhrzeit, gesehen: k.abholung.gesehen })),
+      geburtstage: tag.kinder.filter(k => k.geburtstag).map(k => ({ id: k.id, vorname: k.vorname, alter: k.alter })) },
+    morgen: { datum: morgen, frei: dann.frei, erwartet: dann.zahlen.erwartet,
+      abwesend: dann.kinder.filter(k => k.abwesend).map(k => ({ id: k.id, vorname: k.vorname, art: k.abwesend.art })) },
+    // Krank-/Urlaubsmeldungen, die noch niemand zur Kenntnis genommen hat
+    ungesehen: db.prepare(`SELECT a.id, a.art, a.von, a.bis, k.vorname FROM kind_abwesenheit a JOIN kinder k ON k.id = a.kind_id JOIN familien f ON f.id = k.familie_id
+      WHERE a.deleted_at IS NULL AND a.gesehen_am IS NULL AND a.bis >= ? AND ${rechte.KIND_LAEUFT} ORDER BY a.von`).all(heute),
+    vorrat_gebracht: db.prepare(`SELECT v.id, v.text, k.vorname FROM vorrat v JOIN kinder k ON k.id = v.kind_id JOIN familien f ON f.id = k.familie_id
+      WHERE v.status = 'gebracht' AND ${rechte.KIND_LAEUFT} ORDER BY v.gebracht_am`).all(),
+  };
+}
+
+router.get('/', authenticate, (req, res) => {
+  const db = getDb();
+  const heute = berlinHeute();
+  // „Morgen" ist für die Planung der nächste BETREUUNGSTAG: Am Freitag ist das der Montag.
+  const morgen = naechsterBetreuungstag(db, b.tagPlus(heute, 1));
+  const aus = {
+    heute, morgen, morgen_ist_naechster_tag: morgen === b.tagPlus(heute, 1),
+    frei_heute: b.freierTag(db, heute) || (b.wochentag(heute) > 5 ? { art: 'wochenende', name: 'Wochenende' } : null),
+    einrichtung: b.einstellung(db, 'company_name', ''),
+    // Die nächsten Termine (drei Wochen), mit Mitbringen und Zusage-Stand
+    termine: termine.termineIm(db, req.user, heute, b.tagPlus(heute, 21)).slice(0, 12),
+    // Schließtage der nächsten drei Monate — das will jede Familie früh wissen
+    schliesstage: db.prepare(`SELECT id, titel, datum, bis_datum FROM termine WHERE art = 'geschlossen' AND deleted_at IS NULL
+      AND COALESCE(bis_datum, datum) >= ? AND datum <= ? ORDER BY datum`).all(heute, b.tagPlus(heute, 92)),
+    geburtstage: termine.geburtstageIm(db, req.user, heute, b.tagPlus(heute, 14)),
+    passwort_aendern: !req.user.passwort_selbst,
+  };
+  if (rechte.istEltern(req.user)) Object.assign(aus, { rolle: 'eltern' }, fuerEltern(db, req.user, heute, morgen));
+  else Object.assign(aus, { rolle: 'team' }, fuerTeam(db, heute, morgen));
+  res.json(aus);
+});
+
+module.exports = router;
+module.exports.naechsterBetreuungstag = naechsterBetreuungstag;

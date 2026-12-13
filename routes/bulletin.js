@@ -1,174 +1,219 @@
+// Aushänge (Schwarzes Brett) — der Weg der Betreuung zu ALLEN Eltern auf einmal.
+//
+//   * Schreiben darf, wer das Recht hat (rechte.js, darfAushang). Lesen alle; ein Aushang „nur fürs Team"
+//     erreicht Eltern nicht — weder in der Liste noch als Meldung noch im Zähler.
+//   * Art 'krankheit': Hinweis auf eine Erkrankung in der Gruppe. Ohne Namen — das Formular bietet dafür
+//     gar kein Feld an, der Text nennt nur die Krankheit.
+//   * Lesestand: Wer das Brett öffnet, hat gesehen (bulletin_gelesen.gelesen_am). Verlangt der Aushang eine
+//     Bestätigung, tippt ein Elternteil „Zur Kenntnis genommen" (bestaetigt_am). Gezählt wird je FAMILIE:
+//     Hat ein Elternteil gelesen, weiß es die Familie. Ein inhaltlich geänderter Aushang gilt wieder als
+//     ungelesen — nur was NACH der letzten Änderung gelesen wurde, zählt.
+//   * Wer nur hineinschaut und speichert, löst nichts aus: Zähler und Lesestand hängen an `updated_at`,
+//     deshalb wird bei Gleichstand gar nicht erst geschrieben.
 const express = require('express');
 const { getDb } = require('../database/init');
 const { authenticate } = require('../middleware/auth');
 const { broadcast } = require('../sse');
 const push = require('../push');
 const { logAudit } = require('../audit');
-const { berlinHeute } = require('../zeit');
+const { berlinHeute, istDatum } = require('../zeit');
+const rechte = require('../rechte');
 
 const router = express.Router();
+const JETZT = "strftime('%Y-%m-%d %H:%M:%f', 'now')";
+const ARTEN = ['info', 'krankheit'];
 
-// Empfänger eines Aushangs = alle aktiven Nutzer außer dem Auslöser (analog Bulletin-Badge).
-function bulletinTargets(db) {
-  return db.prepare('SELECT id FROM users WHERE COALESCE(active,1) = 1').all().map(r => r.id);
-}
+const darfSchreiben = rechte.nur(rechte.darfAushang);
 
 function getSeenAt(db, userId, topic) {
   const row = db.prepare('SELECT seen_at FROM user_seen WHERE user_id = ? AND topic = ?').get(userId, topic);
   return row ? row.seen_at : '2000-01-01 00:00:00';
 }
 
-function canBulletin(req, res, next) {
-  if (req.user.role === 'admin' || req.user.role === 'chef' || req.user.can_bulletin) return next();
-  return res.status(403).json({ error: 'Keine Berechtigung' });
-}
+// Wen ein Aushang erreicht: alle — oder nur das Team.
+const empfaenger = (db, entry) => (entry.nur_team ? rechte.teamIds(db) : rechte.alleIds(db));
 
-// Abgelaufene Einträge automatisch löschen
+// Abgelaufene Aushänge entfernen. ORTSZEIT, nicht `toISOString()`: Das wäre das UTC-Datum, und zwischen
+// Mitternacht und zwei Uhr (Sommerzeit) ist das noch der Vortag.
 function cleanExpired(db) {
-  // ORTSZEIT, nicht `toISOString()`: Das liefert das UTC-Datum, und zwischen Mitternacht und
-  // zwei Uhr (Sommerzeit) ist das noch der Vortag — ein abgelaufener Aushang wäre bis zu zwei
-  // Stunden zu lange stehen geblieben. Wer ihn löschen sieht, denkt in seiner Uhrzeit, nicht in
-  // der von Greenwich.
   const today = berlinHeute();
-  // Welche jetzt ablaufen, steht im Protokoll — sonst verschwänden sie spurlos (R17)
-  const ab = db.prepare("SELECT title FROM bulletin_entries WHERE auto_delete_date IS NOT NULL AND auto_delete_date != '' AND auto_delete_date < ?").all(today);
+  const ab = db.prepare("SELECT id, title FROM bulletin_entries WHERE auto_delete_date IS NOT NULL AND auto_delete_date != '' AND auto_delete_date < ?").all(today);
   if (!ab.length) return;
-  db.prepare('DELETE FROM bulletin_entries WHERE auto_delete_date IS NOT NULL AND auto_delete_date != \'\' AND auto_delete_date < ?').run(today);
-  const beschreibung = `${ab.length} ${ab.length === 1 ? 'Aushang' : 'Aushänge'} nach Ablauf entfernt: `
-    + ab.map(a => `„${a.title}"`).join(', ');
+  db.prepare("DELETE FROM bulletin_entries WHERE auto_delete_date IS NOT NULL AND auto_delete_date != '' AND auto_delete_date < ?").run(today);
+  require('../reste').nachLoeschen(db, 'bulletin_entries');
+  // Welche jetzt ablaufen, steht im Protokoll — sonst verschwänden sie spurlos
   logAudit(db, { userId: null, username: 'System', action: 'bulletin_ablauf',
-    details: beschreibung });
+    details: `${ab.length} ${ab.length === 1 ? 'Aushang' : 'Aushänge'} nach Ablauf entfernt: ` + ab.map(a => `„${a.title}"`).join(', ') });
 }
 
-// Alle Einträge abrufen (für alle sichtbar)
+const MIT_AUTOR = `SELECT b.*, COALESCE(u.name, 'Gelöschtes Konto') AS author_name, u.id AS author_id
+  FROM bulletin_entries b LEFT JOIN users u ON b.created_by = u.id`;
+const einer = (db, id) => db.prepare(`${MIT_AUTOR} WHERE b.id = ?`).get(id);
+
+/**
+ * Lesestand eines Aushangs je Familie — für das Team.
+ * { familien, gelesen, bestaetigt, offen: [Namen der Familien, die noch fehlen] }
+ * „Fehlt" heißt: nicht bestätigt, wenn eine Bestätigung verlangt ist — sonst: nicht gesehen.
+ */
+function lesestand(db, entry, familien) {
+  const zeilen = db.prepare(`SELECT u.familie_id AS fid,
+      MAX(CASE WHEN g.gelesen_am >= ? THEN 1 ELSE 0 END) AS gelesen,
+      MAX(CASE WHEN g.bestaetigt_am >= ? THEN 1 ELSE 0 END) AS bestaetigt
+    FROM bulletin_gelesen g JOIN users u ON u.id = g.user_id
+    WHERE g.entry_id = ? AND u.role = 'eltern' AND COALESCE(u.active, 1) = 1 GROUP BY u.familie_id`).all(entry.updated_at, entry.updated_at, entry.id);
+  const je = new Map(zeilen.map(z => [z.fid, z]));
+  let gelesen = 0, bestaetigt = 0; const offen = [];
+  for (const f of familien) {
+    const z = je.get(f.id) || { gelesen: 0, bestaetigt: 0 };
+    if (z.gelesen || z.bestaetigt) gelesen++;
+    if (z.bestaetigt) bestaetigt++;
+    if (entry.bestaetigen ? !z.bestaetigt : !(z.gelesen || z.bestaetigt)) offen.push(f.name);
+  }
+  return { familien: familien.length, gelesen, bestaetigt, offen };
+}
+
+/** Hat die Familie dieses Elternteils den Aushang (in seiner heutigen Fassung) bestätigt — und wer? */
+function bestaetigungDerFamilie(db, entry, user) {
+  const z = db.prepare(`SELECT u.name, g.bestaetigt_am FROM bulletin_gelesen g JOIN users u ON u.id = g.user_id
+    WHERE g.entry_id = ? AND u.familie_id = ? AND g.bestaetigt_am >= ? ORDER BY g.bestaetigt_am LIMIT 1`).get(entry.id, user.familie_id, entry.updated_at);
+  return z ? { von: z.name, am: z.bestaetigt_am } : null;
+}
+
+// Alle Aushänge, die dieses Konto sehen darf
 router.get('/', authenticate, (req, res) => {
   const db = getDb();
   cleanExpired(db);
-
-  const entries = db.prepare(`
-    SELECT b.*, COALESCE(u.name, 'Gelöschtes Konto') as author_name, u.id as author_id
-    FROM bulletin_entries b
-    LEFT JOIN users u ON b.created_by = u.id
-    ORDER BY b.created_at DESC
-  `).all();
+  const team = rechte.istTeam(req.user);
+  const entries = db.prepare(`${MIT_AUTOR} ${team ? '' : 'WHERE COALESCE(b.nur_team, 0) = 0'} ORDER BY b.created_at DESC`).all();
 
   const uid = req.user.id;
   const since = getSeenAt(db, uid, 'bulletin');
+  const familien = team ? rechte.familienMitKonto(db) : null;
   for (const e of entries) {
     e.is_unread = e.updated_at > since && (e.updated_by ?? e.created_by) !== uid;
+    if (team) { if (!e.nur_team) e.lesestand = lesestand(db, e, familien); }
+    else if (e.bestaetigen) e.bestaetigt = bestaetigungDerFamilie(db, e, req.user);
   }
-
   res.json({ entries });
 });
 
-// Eintrag erstellen
-router.post('/', authenticate, canBulletin, (req, res) => {
+// „Gesehen": Das Brett wurde geöffnet — alle sichtbaren Aushänge gelten für dieses Konto als gelesen.
+// Nur für Eltern wird das festgehalten (der Lesestand zählt Familien); das Team braucht es nicht.
+router.post('/gelesen', authenticate, (req, res) => {
+  if (!rechte.istEltern(req.user)) return res.json({ success: true });
   const db = getDb();
-  const { title, text, event_date, auto_delete_date } = req.body;
+  const ids = db.prepare('SELECT id FROM bulletin_entries WHERE COALESCE(nur_team, 0) = 0').all().map(r => r.id);
+  const merken = db.prepare(`INSERT INTO bulletin_gelesen (entry_id, user_id, gelesen_am) VALUES (?, ?, ${JETZT})
+    ON CONFLICT(entry_id, user_id) DO UPDATE SET gelesen_am = ${JETZT}`);
+  for (const id of ids) merken.run(id, req.user.id);
+  if (ids.length) broadcast('bulletin-gelesen', req.headers['x-tab-id']);
+  res.json({ success: true });
+});
 
-  if (!title || !title.trim()) {
-    return res.status(400).json({ error: 'Überschrift ist ein Pflichtfeld' });
+// „Zur Kenntnis genommen" — nur Eltern, nur bei Aushängen, die das verlangen.
+router.post('/:id/bestaetigen', authenticate, (req, res) => {
+  if (!rechte.istEltern(req.user)) return res.status(403).json({ error: 'Bestätigen können nur Eltern.' });
+  const db = getDb();
+  const entry = db.prepare('SELECT * FROM bulletin_entries WHERE id = ? AND COALESCE(nur_team, 0) = 0').get(req.params.id);
+  if (!entry) return res.status(404).json({ error: 'Aushang nicht gefunden' });
+  if (!entry.bestaetigen) return res.status(400).json({ error: 'Dieser Aushang braucht keine Bestätigung.' });
+  db.prepare(`INSERT INTO bulletin_gelesen (entry_id, user_id, gelesen_am, bestaetigt_am) VALUES (?, ?, ${JETZT}, ${JETZT})
+    ON CONFLICT(entry_id, user_id) DO UPDATE SET gelesen_am = ${JETZT}, bestaetigt_am = ${JETZT}`).run(entry.id, req.user.id);
+  broadcast('bulletin-gelesen', req.headers['x-tab-id']);
+  res.json({ success: true, bestaetigt: bestaetigungDerFamilie(db, entry, req.user) });
+});
+
+// Eingabe prüfen und vereinheitlichen. `alt` = bestehender Aushang beim Ändern (fehlendes Feld = unverändert).
+function felder(body, alt) {
+  const b = body || {};
+  const wert = (k, vorgabe) => (b[k] !== undefined ? b[k] : (alt ? alt[k] : vorgabe));
+  const title = String(wert('title', '') || '').trim();
+  if (!title) return { fehler: 'Überschrift ist ein Pflichtfeld' };
+  if (title.length > 200) return { fehler: 'Die Überschrift ist zu lang (höchstens 200 Zeichen).' };
+  const text = String(wert('text', '') || '');
+  if (text.length > 20000) return { fehler: 'Der Text ist zu lang (höchstens 20 000 Zeichen).' };
+  const art = String(wert('art', 'info') || 'info');
+  if (!ARTEN.includes(art)) return { fehler: 'Unbekannte Art des Aushangs.' };
+  const event_date = wert('event_date', null) || null;
+  const auto_delete_date = wert('auto_delete_date', null) || null;
+  for (const [d, name] of [[event_date, 'Datum'], [auto_delete_date, 'Ablaufdatum']]) {
+    if (d && !istDatum(d)) return { fehler: `${name}: erwartet ein gültiges Datum.` };
   }
-  // Vorschau (14.11.2026, Zugangsschlüssel/MCP): Recht und Pflichtfeld sind geprüft, geschrieben wird nichts.
-  if (req.body.vorschau === true) {
-    res.locals.nurVorschau = true;
-    return res.json({ vorschau: true, entry: { title: title.trim(), text: text || '', event_date: event_date || null, auto_delete_date: auto_delete_date || null } });
-  }
+  const nur_team = wert('nur_team', 0) ? 1 : 0;
+  // Eine Bestätigung der Eltern zu verlangen ergibt nur Sinn, wenn Eltern den Aushang sehen.
+  const bestaetigen = (wert('bestaetigen', 0) && !nur_team) ? 1 : 0;
+  return { title, text, art, event_date, auto_delete_date, nur_team, bestaetigen };
+}
+
+// Aushang anlegen
+router.post('/', authenticate, darfSchreiben, (req, res) => {
+  const db = getDb();
+  const f = felder(req.body, null);
+  if (f.fehler) return res.status(400).json({ error: f.fehler });
 
   const result = db.prepare(`
-    INSERT INTO bulletin_entries (created_by, updated_by, title, text, event_date, auto_delete_date, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, strftime('%Y-%m-%d %H:%M:%f', 'now'), strftime('%Y-%m-%d %H:%M:%f', 'now'))
-  `).run(req.user.id, req.user.id, title.trim(), text || '', event_date || null, auto_delete_date || null);
-
-  const entry = db.prepare(`
-    SELECT b.*, COALESCE(u.name, 'Gelöschtes Konto') as author_name, u.id as author_id
-    FROM bulletin_entries b LEFT JOIN users u ON b.created_by = u.id
-    WHERE b.id = ?
-  `).get(result.lastInsertRowid);
+    INSERT INTO bulletin_entries (created_by, updated_by, title, text, art, bestaetigen, nur_team, event_date, auto_delete_date, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ${JETZT}, ${JETZT})
+  `).run(req.user.id, req.user.id, f.title, f.text, f.art, f.bestaetigen, f.nur_team, f.event_date, f.auto_delete_date);
+  const entry = einer(db, result.lastInsertRowid);
 
   broadcast('bulletin', req.headers['x-tab-id']);
   res.status(201).json({ entry });
 
-  push.notifyUsers(db, bulletinTargets(db), 'bulletin', {
-    title: 'Schwarzes Brett',
-    body: entry.title,
+  push.notifyUsers(db, empfaenger(db, entry), 'bulletin', {
+    title: entry.art === 'krankheit' ? 'Hinweis: Erkrankung in der Gruppe' : (entry.nur_team ? 'Aushang fürs Team' : 'Neuer Aushang'),
+    body: entry.title + (entry.bestaetigen ? ' — bitte bestätigen' : ''),
     url: '/#/bulletin',
     ziel: { art: 'aushang', id: entry.id },
   }, req.user.id);
 });
 
-// Eintrag bearbeiten
-router.put('/:id', authenticate, canBulletin, (req, res) => {
+// Aushang ändern
+router.put('/:id', authenticate, darfSchreiben, (req, res) => {
   const db = getDb();
   const entry = db.prepare('SELECT * FROM bulletin_entries WHERE id = ?').get(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'Eintrag nicht gefunden' });
+  if (!entry) return res.status(404).json({ error: 'Aushang nicht gefunden' });
+  const f = felder(req.body, entry);
+  if (f.fehler) return res.status(400).json({ error: f.fehler });
 
-  const { title, text, event_date, auto_delete_date } = req.body;
-
-  // Die tatsaechlich zu speichernden Werte EINMAL bestimmen — nicht zweimal, sonst laufen Vergleich
-  // und Schreiben irgendwann auseinander. Ein fehlendes Feld heisst „unveraendert lassen".
-  const neuTitel = title !== undefined ? title.trim() : entry.title;
-  const neuText  = text !== undefined ? text : entry.text;
-  const neuEvent = event_date !== undefined ? (event_date || null) : entry.event_date;
-  const neuAuto  = auto_delete_date !== undefined ? (auto_delete_date || null) : entry.auto_delete_date;
-
-  // Wer einen Aushang nur aufmacht, hineinschaut und speichert, soll WEDER eine Meldung ausloesen
-  // NOCH den Zaehler hochsetzen (Alex, 18.08.2026 — gleiche Regel wie bei den Notizen).
-  // Der Zaehler haengt an `updated_at`/`updated_by`, deshalb darf bei einem Leer-Speichern gar
-  // nicht erst geschrieben werden; einen Push zu unterdruecken allein wuerde den Coin nicht
-  // verhindern. NULL und "" gelten dabei als dasselbe.
+  // NULL und "" gelten als dasselbe. Unverändert → nichts schreiben (siehe Kopf).
   const gleich = (a, b) => (a == null ? '' : String(a)) === (b == null ? '' : String(b));
-  const unveraendert = gleich(entry.title, neuTitel) && gleich(entry.text, neuText)
-    && gleich(entry.event_date, neuEvent) && gleich(entry.auto_delete_date, neuAuto);
+  const FELDER = ['title', 'text', 'art', 'bestaetigen', 'nur_team', 'event_date', 'auto_delete_date'];
+  if (FELDER.every(k => gleich(entry[k], f[k]))) return res.json({ entry: einer(db, entry.id), unchanged: true });
 
-  if (unveraendert) {
-    const unbewegt = db.prepare(`
-      SELECT b.*, COALESCE(u.name, 'Gelöschtes Konto') as author_name, u.id as author_id
-      FROM bulletin_entries b LEFT JOIN users u ON b.created_by = u.id
-      WHERE b.id = ?
-    `).get(req.params.id);
-    return res.json({ entry: unbewegt, unchanged: true });
-  }
-  if (req.body.vorschau === true) {   // siehe POST
-    res.locals.nurVorschau = true;
-    return res.json({ vorschau: true, entry: { ...entry, title: neuTitel, text: neuText, event_date: neuEvent, auto_delete_date: neuAuto } });
-  }
-
-  db.prepare(`
-    UPDATE bulletin_entries SET title=?, text=?, event_date=?, auto_delete_date=?, updated_at=strftime('%Y-%m-%d %H:%M:%f', 'now'), updated_by=?
-    WHERE id=?
-  `).run(neuTitel, neuText, neuEvent, neuAuto, req.user.id, req.params.id);
-
-  const updated = db.prepare(`
-    SELECT b.*, COALESCE(u.name, 'Gelöschtes Konto') as author_name, u.id as author_id
-    FROM bulletin_entries b LEFT JOIN users u ON b.created_by = u.id
-    WHERE b.id = ?
-  `).get(req.params.id);
+  // Nur eine Änderung am INHALT setzt den Lesestand zurück und meldet sich. Wer bloß das Ablaufdatum
+  // verschiebt, soll nicht alle Familien noch einmal bestätigen lassen.
+  const inhaltlich = ['title', 'text', 'art', 'bestaetigen', 'nur_team', 'event_date'].some(k => !gleich(entry[k], f[k]));
+  db.prepare(`UPDATE bulletin_entries SET title = ?, text = ?, art = ?, bestaetigen = ?, nur_team = ?, event_date = ?, auto_delete_date = ?
+    ${inhaltlich ? `, updated_at = ${JETZT}, updated_by = ?` : ''} WHERE id = ?`)
+    .run(...[f.title, f.text, f.art, f.bestaetigen, f.nur_team, f.event_date, f.auto_delete_date, ...(inhaltlich ? [req.user.id] : []), entry.id]);
+  const updated = einer(db, entry.id);
 
   broadcast('bulletin', req.headers['x-tab-id']);
   res.json({ entry: updated });
+  if (!inhaltlich) return;
 
-  push.notifyUsers(db, bulletinTargets(db), 'bulletin', {
-    title: 'Schwarzes Brett aktualisiert',
-    body: updated.title,
+  push.notifyUsers(db, empfaenger(db, updated), 'bulletin', {
+    title: 'Aushang geändert',
+    body: updated.title + (updated.bestaetigen ? ' — bitte bestätigen' : ''),
     url: '/#/bulletin',
     ziel: { art: 'aushang', id: updated.id },
   }, req.user.id);
 });
 
-// Eintrag löschen
-router.delete('/:id', authenticate, canBulletin, (req, res) => {
+// Aushang löschen
+router.delete('/:id', authenticate, darfSchreiben, (req, res) => {
   const db = getDb();
   const entry = db.prepare('SELECT * FROM bulletin_entries WHERE id = ?').get(req.params.id);
-  if (!entry) return res.status(404).json({ error: 'Eintrag nicht gefunden' });
+  if (!entry) return res.status(404).json({ error: 'Aushang nicht gefunden' });
 
-  db.prepare('DELETE FROM bulletin_entries WHERE id = ?').run(req.params.id);
-  // Vorher ohne Spur im Protokoll (R17)
-  const beschreibung = `Aushang gelöscht: „${entry.title}"`;
+  db.prepare('DELETE FROM bulletin_entries WHERE id = ?').run(entry.id);
+  require('../reste').nachLoeschen(db, 'bulletin_entries');
   logAudit(db, { userId: req.user.id, username: req.user.username, action: 'bulletin_delete',
-    details: beschreibung, ip: req.ip });
+    details: `Aushang gelöscht: „${entry.title}"`, ip: req.ip });
   broadcast('bulletin', req.headers['x-tab-id']);
   res.json({ success: true });
 });
 
 module.exports = router;
+module.exports.lesestand = lesestand;

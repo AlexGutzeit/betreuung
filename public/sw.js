@@ -1,5 +1,5 @@
 const CACHE_VERSION = 463;
-const CACHE_NAME = 'arbeitsdoku-v' + CACHE_VERSION;
+const CACHE_NAME = 'betreuung-v' + CACHE_VERSION;
 
 // Install: NICHT sofort aktivieren — warten bis User bestätigt oder App neu startet
 self.addEventListener('install', (event) => {
@@ -27,7 +27,7 @@ self.addEventListener('message', (event) => {
 self.addEventListener('push', (event) => {
   let data = {};
   try { data = event.data ? event.data.json() : {}; } catch (_) { data = {}; }
-  const title = data.title || 'Arbeitsdoku';
+  const title = data.title || 'Betreuung';
   const url = data.url || '/';
   event.waitUntil(
     self.registration.showNotification(title, {

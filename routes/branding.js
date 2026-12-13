@@ -41,8 +41,8 @@ router.get('/manifest.json', (req, res) => {
   const s = loadSettings();
   const base = iconBasePath();
   const manifest = {
-    name: s.app_name || 'Arbeitsdoku',
-    short_name: s.app_short_name || s.app_name || 'Arbeitsdoku',
+    name: s.app_name || 'Betreuung',
+    short_name: s.app_short_name || s.app_name || 'Betreuung',
     description: 'Arbeitszeiterfassung und Dokumentation',
     start_url: '/#/welcome',
     display: 'standalone',
@@ -78,7 +78,7 @@ function renderIndex(req, res) {
     return res.status(500).send('index.html nicht gefunden');
   }
   const replacements = {
-    '{{appName}}': escapeHtml(s.app_name || 'Arbeitsdoku'),
+    '{{appName}}': escapeHtml(s.app_name || 'Betreuung'),
     '{{themeColor}}': escapeHtml(s.theme_color || '#5DB635'),
     '{{bgColor}}': escapeHtml(s.background_color || '#ffffff'),
     '{{iconBase}}': base,

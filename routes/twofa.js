@@ -27,8 +27,8 @@ const codeLimiter = rateLimit({
 function firmenname(db) {
   try {
     const r = db.prepare("SELECT value FROM settings WHERE key = 'company_name'").get();
-    return (r && r.value) ? r.value : 'Arbeitsdoku';
-  } catch (_) { return 'Arbeitsdoku'; }
+    return (r && r.value) ? r.value : 'Betreuung';
+  } catch (_) { return 'Betreuung'; }
 }
 
 function zustand(db, user) {

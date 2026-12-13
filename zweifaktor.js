@@ -18,7 +18,7 @@ const MODUS_TEXT = {
 // Wie lange ein bestätigtes Gerät ohne neuen Code auskommt.
 const FENSTER_TAGE = { geraet: Infinity, taeglich: 1, woechentlich: 7, monatlich: 30 };
 
-const ROLLEN = ['admin', 'chef', 'buchhalter', 'mitarbeiter'];
+const ROLLEN = ['admin', 'leitung', 'betreuer', 'eltern'];
 const schluesselFuer = (rolle) => 'twofa_' + rolle;
 
 // Kleiner Zwischenspeicher: Der Modus wird bei JEDER Anfrage gebraucht (Middleware), die

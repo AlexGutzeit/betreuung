@@ -1,13 +1,13 @@
 // ZEITZONE — muss VOR allem anderen stehen, sonst haben bereits geladene Module eine andere.
 //
-// Die App rechnet an vielen Stellen in Ortszeit (Arbeitstage, Monatsgrenzen, „heute"), teils
+// Die App rechnet an vielen Stellen in Ortszeit (Betreuungstage, Monatsgrenzen, „heute"), teils
 // ausdruecklich mit `timeZone: 'Europe/Berlin'`, teils ueber die Zeitzone des Prozesses. Solange
 // der Server auf Europe/Berlin steht, ist beides gleich — genau das ist aber eine unausgesprochene
 // Abhaengigkeit von der Serverkonfiguration. Auf einem Server, der wie ueblich auf UTC steht,
 // verschoeben sich Datumsangaben lautlos um zwei Stunden.
 //
 // Deshalb hier festgelegt, aber NUR wenn nichts vorgegeben ist: Wer `TZ` bewusst setzt, behaelt
-// die Kontrolle. Auf dem heutigen Produktivserver aendert das nichts (er steht bereits so).
+// die Kontrolle.
 if (!process.env.TZ) process.env.TZ = 'Europe/Berlin';
 
 require('dotenv').config({ quiet: true });
@@ -21,7 +21,6 @@ const { initDatabase, saveToFile, getDb } = require('./database/init');
 const { JWT_SECRET } = require('./middleware/auth');
 const { addClient, removeClient, getClientCount } = require('./sse');
 const { authenticate, authorize, sitzungPruefen, einrichtungFehlt } = require('./middleware/auth');
-const { berlinJetzt } = require('./zeit');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -134,39 +133,48 @@ app.set('etag', false);
 app.use('/api', (req, res, next) => { res.setHeader('Cache-Control', 'no-store'); next(); });
 
 // API-Routes
+//
+// Unterbau: Anmeldung, Konten, Einstellungen, Sicherung, Protokoll, Push
 app.use('/api/avatare', require('./routes/avatare'));
 app.use('/api/auth/2fa', require('./routes/twofa'));
 app.use('/api/auth', require('./routes/auth'));
-app.use('/api/entries', require('./routes/entries'));
 app.use('/api/users', require('./routes/users'));
-app.use('/api/projects', require('./routes/projects'));
 app.use('/api/settings', require('./routes/settings'));
-app.use('/api/pdf', require('./routes/pdf'));
 app.use('/api/backup', require('./routes/backup'));
-app.use('/api/statistics', require('./routes/statistics'));
-app.use('/api/payroll', require('./routes/payroll'));
-app.use('/api/payouts', require('./routes/payouts'));
-app.use('/api/closure', require('./routes/closure'));
-app.use('/api/planning', require('./routes/planning'));
-app.use('/api/bulletin', require('./routes/bulletin'));
-app.use('/api/tools', require('./routes/tools'));
-app.use('/api/orders', require('./routes/orders'));
-app.use('/api/meldungen', require('./routes/meldungen'));
-app.use('/api/kollegen', require('./routes/kollegen'));
-app.use('/api/products', require('./routes/products'));
-app.use('/api/suppliers', require('./routes/suppliers'));
-app.use('/api/notes', require('./routes/notes'));
-// Gäste in Notizen: Verwaltung durch den Eigentümer + die Wege des Gasts (ohne Mitarbeiter-Anmeldung)
-app.use('/api/notes', require('./routes/notiz-gaeste').verwaltung);
-app.use('/api/gast', require('./routes/notiz-gaeste').gast);
-app.use('/api/badges', require('./routes/badges'));
-app.use('/api/absences', require('./routes/absences'));
 app.use('/api/audit', require('./routes/audit'));
-app.use('/api/documents', require('./routes/documents'));
 app.use('/api/push', require('./routes/push'));
-app.use('/api/schluessel', require('./routes/schluessel'));
-// MCP-Schnittstelle für KI-Assistenten (14.11.2026) — nur mit Zugangsschlüssel, siehe routes/mcp.js
-app.use('/mcp', require('./routes/mcp'));
+app.use('/api/badges', require('./routes/badges'));
+// Betreuung: Familien und Kinder, der Tag, Abwesenheit, Kalender, Nachrichten
+const stammdaten = require('./routes/familien');
+app.use('/api/familien', stammdaten.familien);
+app.use('/api/kinder', stammdaten.kinder);
+const betreuungstag = require('./routes/tag');
+app.use('/api/tag', betreuungstag.tag);
+app.use('/api/abholungen', betreuungstag.abholungen);
+app.use('/api/tagesnotizen', betreuungstag.tagesnotizen);
+app.use('/api/vorrat', betreuungstag.vorrat);
+app.use('/api/abwesenheiten', require('./routes/abwesenheit'));
+app.use('/api/termine', require('./routes/termine'));
+app.use('/api/nachrichten', require('./routes/nachrichten'));
+app.use('/api/nachweis', require('./routes/nachweis'));
+app.use('/api/start', require('./routes/start'));
+app.use('/api/papierkorb', require('./routes/papierkorb'));
+// Für alle: Aushänge, Dokumente (Eltern: nur freigegebene Äste), Kontaktliste
+app.use('/api/bulletin', require('./routes/bulletin'));
+app.use('/api/documents', require('./routes/documents'));
+app.use('/api/kontakte', require('./routes/kontakte'));
+// Notizen sind Sache des Teams. Die Schranke steht HIER, vor der ganzen Route — nicht in jeder ihrer
+// rund dreißig Wege einzeln, wo eine vergessene Stelle niemandem auffiele. Ausnahme: der Live-Strom einer
+// Notiz kommt ohne Bearer-Token (EventSource kann keins schicken) und prüft Ticket UND Team selbst.
+const { nurTeam } = require('./rechte');
+const notizenNurTeam = (req, res, next) => {
+  if (req.method === 'GET' && /^\/\d+\/live$/.test(req.path)) return next();
+  authenticate(req, res, () => nurTeam(req, res, next));
+};
+app.use('/api/notes', notizenNurTeam, require('./routes/notes'));
+// Gäste in Notizen: Verwaltung durch den Eigentümer + die Wege des Gasts (ohne Anmeldung als Konto)
+app.use('/api/notes', notizenNurTeam, require('./routes/notiz-gaeste').verwaltung);
+app.use('/api/gast', require('./routes/notiz-gaeste').gast);
 
 // Kurzlebiges SSE-Ticket: normaler (authentifizierter) Aufruf per Authorization-Header liefert ein
 // nur 60 Sekunden gueltiges Token. Der Client haengt DIESES an die SSE-URL — nicht mehr den langen
@@ -304,23 +312,9 @@ app.use((err, req, res, next) => {
 });
 
 // Server starten (async wegen sql.js)
-function cleanupToolHistory() {
-  try {
-    const { getDb } = require('./database/init');
-    const db = getDb();
-    const cutoff = new Date();
-    cutoff.setMonth(cutoff.getMonth() - 3);
-    const cutoffStr = berlinJetzt(cutoff);
-    const result = db.prepare('DELETE FROM tool_checkouts WHERE returned_at IS NOT NULL AND returned_at < ?').run(cutoffStr);
-    if (result.changes > 0) console.log(`Werkzeug-Historie: ${result.changes} alte Einträge bereinigt.`);
-  } catch (e) {}
-}
-
 async function start() {
   await initDatabase();
-  cleanupToolHistory();
-  setInterval(cleanupToolHistory, 24 * 60 * 60 * 1000); // täglich
-  // Geplante Zusammenfassungen (Digest-Push): minütlicher Scheduler.
+  // Zeitplaner: Erinnerungen (minütlich) und Tageslauf — siehe scheduler.js
   require('./scheduler').start(require('./database/init').getDb);
   // Express 5 reicht einen Startfehler (z. B. Port belegt) an diesen Rückruf, statt abzustürzen wie Express 4.
   // Ohne die Prüfung meldete der Server „läuft" und endete mit Code 0 (nachgemessen in tests/express5-routen.js) —
@@ -330,7 +324,7 @@ async function start() {
       console.error(`Server konnte nicht starten (Adresse ${LISTEN_HOST}, Port ${PORT}): ${err.code || err.message}`);
       process.exit(1);
     }
-    console.log(`Arbeitsdoku-Server läuft auf http://localhost:${PORT}`);
+    console.log(`Betreuung-Server läuft auf http://localhost:${PORT}`);
     console.log(NUR_DIESER_RECHNER
       ? `Erreichbar nur von diesem Rechner (${LISTEN_HOST}) — gedacht für den Betrieb hinter einem Proxy. Direkt aus dem Netz: LISTEN_HOST=0.0.0.0 in der .env setzen.`
       : `Lauscht auf ${LISTEN_HOST} — direkt aus dem Netz erreichbar.`);

@@ -111,7 +111,7 @@ function pruefe(geheimBase32, eingabe, { jetztMs = Date.now(), fenster = 1, stel
 // --- Einrichtung -------------------------------------------------------------------------------
 
 // otpauth-URI für den QR-Code. Der Anzeigename in der App wird „Aussteller (Konto)".
-function otpauthUri(geheimBase32, konto, aussteller = 'Arbeitsdoku') {
+function otpauthUri(geheimBase32, konto, aussteller = 'Betreuung') {
   const kennung = encodeURIComponent(`${aussteller}:${konto}`);
   const p = new URLSearchParams({
     secret: geheimBase32,

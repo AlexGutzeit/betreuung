@@ -1066,7 +1066,7 @@ async function renderUsers(ausSse) {
         <h2>Mitarbeiter</h2>
         <button class="btn btn-primary btn-sm" id="add-user-btn">+ Neuer Mitarbeiter</button>
       </div>
-      ${listenSucheHtml('mitarbeiter', 'Name, Benutzername oder Rolle suchen …')}
+      ${listenSucheHtml('betreuer', 'Name, Benutzername oder Rolle suchen …')}
       <div class="table-wrap">
         <table class="data-table mitarbeiter-tabelle">
           <thead>
@@ -1149,7 +1149,7 @@ async function renderUsers(ausSse) {
     api('POST', '/api/badges/mitarbeiter').then(() => { S.badges.mitarbeiter = 0; refreshBadges(); }).catch(() => {});
   }
 
-  bindListenSuche('mitarbeiter', '#users-tbody');
+  bindListenSuche('betreuer', '#users-tbody');
 
   document.getElementById('add-user-btn').addEventListener('click', () => showUserModal());
 
@@ -1296,9 +1296,9 @@ async function showUserModal(user) {
           <div class="form-group">
             <label>Rolle</label>
             <select class="form-control" id="um-role">
-              <option value="mitarbeiter" ${user?.role === 'mitarbeiter' ? 'selected' : ''}>Mitarbeiter</option>
+              <option value="mitarbeiter" ${user?.role === 'betreuer' ? 'selected' : ''}>Mitarbeiter</option>
               <option value="buchhalter" ${user?.role === 'buchhalter' ? 'selected' : ''}>Buchhalter</option>
-              <option value="chef" ${user?.role === 'chef' ? 'selected' : ''}>Chef</option>
+              <option value="leitung" ${user?.role === 'leitung' ? 'selected' : ''}>Chef</option>
               ${S.user.role === 'admin' ? `<option value="admin" ${user?.role === 'admin' ? 'selected' : ''}>Admin</option>` : ''}
             </select>
           </div>
@@ -1475,7 +1475,7 @@ async function showUserModal(user) {
   const rightsGroup = document.getElementById('um-rights-group');
   const rightsHint = document.getElementById('um-rights-role-hint');
   const syncRightsVisibility = () => {
-    const isMgr = roleSel.value === 'chef' || roleSel.value === 'admin';
+    const isMgr = roleSel.value === 'leitung' || roleSel.value === 'admin';
     if (rightsGroup) rightsGroup.style.display = isMgr ? 'none' : '';
     if (rightsHint) rightsHint.style.display = isMgr ? '' : 'none';
   };
@@ -1483,7 +1483,7 @@ async function showUserModal(user) {
   const orderGroup = document.getElementById('um-order-group');
   const orderHint = document.getElementById('um-order-role-hint');
   const syncOrderVisibility = () => {
-    const perRolle = ['chef', 'admin', 'buchhalter'].includes(roleSel.value);
+    const perRolle = ['leitung', 'admin', 'buchhalter'].includes(roleSel.value);
     if (orderGroup) orderGroup.style.display = perRolle ? 'none' : '';
     if (orderHint) orderHint.style.display = perRolle ? '' : 'none';
   };
@@ -1857,13 +1857,13 @@ let _boardUsers = [];
 // die Voreinstellung zurueck, und ein gesperrter localStorage (privates Fenster) darf die Seite
 // nicht anhalten — deshalb beides in try/catch.
 const BOARD_ANSICHT_KEY = 'board_ansicht';
-const BOARD_ANSICHTEN = ['alle', 'mitarbeiter', 'kategorien'];
+const BOARD_ANSICHTEN = ['alle', 'betreuer', 'kategorien'];
 let _boardAnsicht = (() => {
   try {
     const g = localStorage.getItem(BOARD_ANSICHT_KEY);
     if (BOARD_ANSICHTEN.includes(g)) return g;
   } catch (_) {}
-  return 'mitarbeiter';
+  return 'betreuer';
 })();
 let _boardKategorien = [];
 let _expandedProjects = new Set(); // aufgeklappte Kacheln (überlebt Re-Render/SSE)
@@ -2096,7 +2096,7 @@ async function renderProjects() {
   // Eine Kachel darf in MEHREREN Spalten stehen (zwei Mitarbeiter, oder MA und Kategorie). Das
   // ist dasselbe Verhalten wie bisher bei zwei zugewiesenen Leuten — jede Spalte ist damit
   // vollstaendig, und genau das will man beim Blick auf „alle PV-Auftraege".
-  const zeigtMA = _boardAnsicht === 'mitarbeiter' || _boardAnsicht === 'alle';
+  const zeigtMA = _boardAnsicht === 'betreuer' || _boardAnsicht === 'alle';
   const zeigtKat = _boardAnsicht === 'kategorien' || _boardAnsicht === 'alle';
   const byUser = {}; const byKat = {}; const unassigned = [];
   const hatMA = (p) => !!(p.assigned_users && p.assigned_users.length);
@@ -2112,7 +2112,7 @@ async function renderProjects() {
   // Basis-Spalten: immer alle aktiven Mitarbeiter. Chef/Buchhalter (Nicht-MA) erscheinen wie in der Planung
   // NUR, wenn ihnen wirklich ein Auftrag zugewiesen ist (über die „extra zugewiesene"-Ergänzung unten).
   const cols = zeigtMA
-    ? _boardUsers.filter(u => u.role === 'mitarbeiter' && u.active !== 0)
+    ? _boardUsers.filter(u => u.role === 'betreuer' && u.active !== 0)
         .map(u => ({ id: u.id, name: u.name, aus: false }))
     : [];
   const seen = new Set(cols.map(c => c.id));
@@ -2259,7 +2259,7 @@ async function renderProjects() {
       <div class="board-head">
         <h2>${showDone ? 'Erledigte Aufträge' : 'Projekte / Aufträge'}</h2>
         <div class="board-ansicht" role="group" aria-label="Ansicht">
-          ${[['alle', 'Alle'], ['mitarbeiter', 'Mitarbeiter'], ['kategorien', 'Kategorien']].map(([k, t]) =>
+          ${[['alle', 'Alle'], ['betreuer', 'Mitarbeiter'], ['kategorien', 'Kategorien']].map(([k, t]) =>
             `<button class="btn btn-sm board-ansicht-btn${_boardAnsicht === k ? ' active' : ''}"
                      data-ansicht="${k}" aria-pressed="${_boardAnsicht === k}">${t}</button>`).join('')}
         </div>
@@ -2457,7 +2457,7 @@ async function renderProjectForm(project) {
       <div class="form-group"><label>Fällig bis (optional)</label>
         <input type="date" class="form-control" id="pf2-due" value="${esc(p.due_date || '')}"></div>
       <div class="form-group"><label>Zugedachte Mitarbeiter</label>
-        <div class="planning-user-checkboxes">${workers.map(u => `<label><input type="checkbox" class="pf2-assignee" value="${u.id}" ${assignedIds.has(u.id) ? 'checked' : ''}> ${esc(u.name)}${u.active === 0 ? ' <span class="push-hint">(ausgeschieden — Haken bleibt, bis du ihn entfernst)</span>' : (u.role !== 'mitarbeiter' ? ` <span class="push-hint">(${esc(roleName(u.role))})</span>` : '')}</label>`).join('') || '<span class="push-hint">Keine Nutzer vorhanden</span>'}</div></div>
+        <div class="planning-user-checkboxes">${workers.map(u => `<label><input type="checkbox" class="pf2-assignee" value="${u.id}" ${assignedIds.has(u.id) ? 'checked' : ''}> ${esc(u.name)}${u.active === 0 ? ' <span class="push-hint">(ausgeschieden — Haken bleibt, bis du ihn entfernst)</span>' : (u.role !== 'betreuer' ? ` <span class="push-hint">(${esc(roleName(u.role))})</span>` : '')}</label>`).join('') || '<span class="push-hint">Keine Nutzer vorhanden</span>'}</div></div>
       <div class="form-group"><label>Kategorien</label>
         <div class="planning-user-checkboxes">${_boardKategorien.length
           ? _boardKategorien.map(k => `<label><input type="checkbox" class="pf2-kat" value="${k.id}" ${katIds.has(k.id) ? 'checked' : ''}> ${esc(k.name)}</label>`).join('')

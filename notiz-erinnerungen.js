@@ -3,12 +3,12 @@
 //
 // Was für alle Erinnerungen gilt (persönlich, Datum + Uhrzeit, verfällt statt nachzukommen, kein Doppelversand),
 // steht im gemeinsamen Kern erinnerungen.js. Hier nur, was für NOTIZEN eigen ist (Alex, 02.10.2026):
-//   * Stellen darf jeder, der die Notiz sehen kann — Eigentümer, Freigaben (auch nur lesend), bei einer
-//     Projektnotiz alle, die sie lesen dürfen (notiz-zugriff.js). Eine Erinnerung ändert an der Notiz nichts.
+//   * Stellen darf jeder, der die Notiz sehen kann — Eigentümer und Freigaben, auch nur lesend
+//     (notiz-zugriff.js). Eine Erinnerung ändert an der Notiz nichts.
 //   * Nur für die ganze Notiz, nicht für einzelne Checklisten-Punkte (vielleicht später).
 //   * Push über den Schalter „Notizen". Antippen führt in die Notizen zur Notiz, hebt sie hervor, und sie trägt
-//     die Marke „🔔 Erinnerung". Projektnotizen stehen nicht in der Übersicht — dort führt sie zum Auftrag.
-//   * Kann man die Notiz zur Zeit nicht sehen (Freigabe entzogen, Projekt im Papierkorb, ausgestellt), verfällt
+//     die Marke „🔔 Erinnerung".
+//   * Kann man die Notiz zur Zeit nicht sehen (Freigabe entzogen, Konto ausgestellt), verfällt
 //     sie („kein Zugriff"). Wird die Notiz endgültig gelöscht, gehen ihre Erinnerungen mit.
 //   * Im Protokoll steht nur der Titel, nie der Inhalt — die Notiz ist persönlich.
 //
@@ -24,11 +24,9 @@ function zustand(db, z) {
   return { kommt, grund: kommt ? null : 'kein Zugriff', note, u };
 }
 
-/** Wohin der Klick auf die Push führt: in die Notizen — oder bei einer Projektnotiz zum Auftrag. */
+/** Wohin der Klick auf die Push führt: in die Notizen, zur Notiz. */
 function ziel(note) {
-  return note && note.projekt_notiz_fuer
-    ? { url: '/#/projects', ziel: { art: 'projekt', id: note.projekt_notiz_fuer } }
-    : { url: '/#/notes', ziel: { art: 'notiz', id: note ? note.id : null } };
+  return { url: '/#/notes', ziel: { art: 'notiz', id: note ? note.id : null } };
 }
 
 function pushAnInhaber(db, z, info) {

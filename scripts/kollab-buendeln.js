@@ -59,11 +59,11 @@ async function buendeln() {
     return { name, version: pj.version, lizenz: pj.license || '(nicht angegeben)', text: lizenzText(ordner) };
   });
 
-  const kopf = `/*! Arbeitsdoku – gemeinsame Notizen: ${eintraege.map(e => e.name + ' ' + e.version).join(', ')}.`
+  const kopf = `/*! Betreuung – gemeinsame Notizen: ${eintraege.map(e => e.name + ' ' + e.version).join(', ')}.`
     + ' Lizenzen: /vendor/kollab-LIZENZEN.txt. Gebaut mit scripts/kollab-buendeln.js — nicht von Hand ändern. */\n';
   const js = kopf + erg.outputFiles[0].text;
 
-  const css = '/* Arbeitsdoku – Stile für die gemeinsamen Notizen: quill ' + pakete.devDependencies.quill
+  const css = '/* Betreuung – Stile für die gemeinsamen Notizen: quill ' + pakete.devDependencies.quill
     + ' (Snow) + quill-cursors ' + pakete.devDependencies['quill-cursors']
     + '. Gebaut mit scripts/kollab-buendeln.js — Anpassungen gehören nach public/css/style.css. */\n'
     + fs.readFileSync(require.resolve('quill/dist/quill.snow.css'), 'utf8').trim() + '\n'

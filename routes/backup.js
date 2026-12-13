@@ -9,7 +9,6 @@ const dbModule = require('../database/init');
 const { getDb, setDb, saveToFile, datenbankVorbereiten, writeFileAtomic, DB_PATH } = dbModule;
 const { authenticate, authorize } = require('../middleware/auth');
 const { logAudit } = require('../audit');
-const { abgerechnetBis } = require('../abschluss');
 const krypto = require('../backup-krypto');
 const fehlertext = require('../fehlertext');
 const { berlinJetzt } = require('../zeit');
@@ -31,7 +30,7 @@ const avatarDir = path.join(APP, 'storage', 'avatare');
 //
 // Uebersprungen: die multer-Zwischenablage `tmp` und Arbeitsordner eines laufenden Zurueckspielens.
 function sicherungsDateien() {
-  const liste = [{ quelle: DB_PATH, name: 'arbeitsdoku.db' }];
+  const liste = [{ quelle: DB_PATH, name: 'betreuung.db' }];
   const lauf = (dir, prefix) => {
     if (!fs.existsSync(dir)) return;
     for (const eintrag of fs.readdirSync(dir)) {
@@ -53,12 +52,12 @@ function sicherungsDateien() {
 }
 
 // Wo die naechtlichen Sicherungen liegen — dieselbe Regel wie in scripts/make-backup.js (ohne
-// Aufrufargument, so ruft cron es auf): BACKUP_OUT relativ zur App, sonst ../arbeitsdoku-backups.
+// Aufrufargument, so ruft cron es auf): BACKUP_OUT relativ zur App, sonst ../betreuung-backups.
 // Die Sicherheitskopie vor dem Zurueckspielen kommt DORTHIN (Alex, 25.09.2026): Dann raeumt die
 // naechtliche Sicherung sie mit auf, und der Mini-PC holt sie mit ab.
 function sicherungsOrdner() {
   return process.env.BACKUP_OUT ? path.resolve(APP, process.env.BACKUP_OUT)
-                                : path.join(path.dirname(APP), 'arbeitsdoku-backups');
+                                : path.join(path.dirname(APP), 'betreuung-backups');
 }
 
 // Das Restore-Upload-Limit muss zum möglichen Backup-Volumen passen: ein Backup-Zip bündelt DB + uploads
@@ -120,7 +119,7 @@ function aktuelleEmpfaenger(db) {
 //             wer lesen darf, und ist genau das Verhalten, das man fördern will.
 //
 // Öffentliche Schlüssel sind nicht geheim, die Liste bleibt trotzdem hinter der Anmeldung.
-router.get('/empfaenger', authenticate, authorize('chef'), (req, res) => {
+router.get('/empfaenger', authenticate, authorize('leitung'), (req, res) => {
   const db = getDb();
   let ausUmgebung = [];
   let umgebungsFehler = null;
@@ -238,7 +237,7 @@ function probenAufraeumen() {
   for (const [k, v] of proben) if (v.bis < jetzt) proben.delete(k);
 }
 
-router.post('/empfaenger/:id/probe', authenticate, authorize('chef'), async (req, res) => {
+router.post('/empfaenger/:id/probe', authenticate, authorize('leitung'), async (req, res) => {
   probenAufraeumen();
   const db = getDb();
   const zeile = db.prepare('SELECT * FROM backup_empfaenger WHERE id = ?').get(req.params.id);
@@ -253,7 +252,7 @@ router.post('/empfaenger/:id/probe', authenticate, authorize('chef'), async (req
   res.json({ probe: container.toString('base64') });
 });
 
-router.post('/empfaenger/:id/probe/bestaetigen', authenticate, authorize('chef'), (req, res) => {
+router.post('/empfaenger/:id/probe/bestaetigen', authenticate, authorize('leitung'), (req, res) => {
   probenAufraeumen();
   const db = getDb();
   const zeile = db.prepare('SELECT * FROM backup_empfaenger WHERE id = ?').get(req.params.id);
@@ -277,7 +276,7 @@ router.post('/empfaenger/:id/probe/bestaetigen', authenticate, authorize('chef')
 });
 
 // Backup herunterladen (ZIP mit DB + Uploads)
-router.get('/download', authenticate, authorize('chef'), (req, res) => {
+router.get('/download', authenticate, authorize('leitung'), (req, res) => {
   saveToFile();
 
   if (!fs.existsSync(DB_PATH)) {
@@ -298,7 +297,7 @@ router.get('/download', authenticate, authorize('chef'), (req, res) => {
   }
 
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const filename = `arbeitsdoku_backup_${timestamp}` + (empfaenger.length ? '.adbk' : '.zip');
+  const filename = `betreuung_backup_${timestamp}` + (empfaenger.length ? '.adbk' : '.zip');
 
   res.setHeader('Content-Type', empfaenger.length ? 'application/octet-stream' : 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -329,7 +328,7 @@ router.get('/download', authenticate, authorize('chef'), (req, res) => {
 // Sie wird hier zusammengesetzt statt fertig im Repo zu liegen: Die Entschluesselung steht in
 // public/js/sicherung-krypto.js und wird von der Einstellungsseite GENAUSO benutzt. Gaebe es zwei
 // Fassungen, waere die selten benutzte irgendwann die kaputte — und genau die braucht man dann.
-router.get('/entschluesseler', authenticate, authorize('chef'), (req, res) => {
+router.get('/entschluesseler', authenticate, authorize('leitung'), (req, res) => {
   try {
     const huelle = path.join(__dirname, '..', 'werkzeuge', 'sicherung-entschluesseln.html');
     const kryptoJs = path.join(__dirname, '..', 'public', 'js', 'sicherung-krypto.js');
@@ -402,7 +401,7 @@ function sicherheitskopieAnlegen(db) {
       saveToFile();
       const ordner = sicherungsOrdner();
       fs.mkdirSync(ordner, { recursive: true });
-      ziel = path.join(ordner, `arbeitsdoku_backup_${sicherungsZeitstempel()}_vor-rueckspielen.${verschluesselt ? 'adbk' : 'zip'}`);
+      ziel = path.join(ordner, `betreuung_backup_${sicherungsZeitstempel()}_vor-rueckspielen.${verschluesselt ? 'adbk' : 'zip'}`);
       tmp = ziel + '.part';
     } catch (e) { return ablehnen(e); }
 
@@ -526,7 +525,7 @@ function einsetzen(neueDb, dbPuffer, dateien) {
 
 // Nur ein Zurueckspielen zur Zeit: Waehrend das erste an der Sicherheitskopie schreibt, darf kein
 // zweites dazwischen einsetzen.
-router.post('/restore', authenticate, authorize('chef'), restoreUpload, async (req, res) => {
+router.post('/restore', authenticate, authorize('leitung'), restoreUpload, async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'Keine Backup-Datei hochgeladen' });
   }
@@ -577,7 +576,7 @@ async function rueckspielen(req, res) {
     const entries = zip.getEntries();
 
     // DB-Datei finden
-    const dbEntry = entries.find(e => e.entryName === 'arbeitsdoku.db' || e.entryName.endsWith('.db'));
+    const dbEntry = entries.find(e => e.entryName === 'betreuung.db' || e.entryName.endsWith('.db'));
     if (!dbEntry) {
       fs.unlinkSync(req.file.path);
       return res.status(400).json({ error: 'Keine Datenbank-Datei im Backup gefunden' });
@@ -669,7 +668,7 @@ async function rueckspielen(req, res) {
     if (result.length > 0) {
       result[0].values.forEach(v => tables.push(v[0]));
     }
-    if (!tables.includes('users') || !tables.includes('entries')) {
+    if (!tables.includes('users') || !tables.includes('kinder')) {
       testDb.close();
       fs.unlinkSync(req.file.path);
       return res.status(400).json({ error: 'Ungültige Backup-Datei: Erforderliche Tabellen fehlen' });
@@ -726,10 +725,7 @@ async function rueckspielen(req, res) {
   // Audit in die wiederhergestellte DB schreiben (ensureAuditSchema hat audit_logs garantiert)
   logAudit(getDb(), {
     userId: req.user.id, username: req.user.username, action: 'backup_restore',
-    // Ersetzt die komplette Datenbank — ein Abrechnungs-Stichtag kann das nicht abfangen.
-    // Deshalb hier wenigstens festhalten, ob abgerechnete Zeitraeume betroffen waren.
-    details: `Sicherheitskopie: ${kopie}, ${uploadFiles.length} Upload-Datei(en), ${documentFiles.length} Dokument(e), ${avatarFiles.length} Profilbild(er)`
-      + (abgerechnetBis(getDb()) ? ` — BETRIFFT ABGERECHNETE ZEITRÄUME (bis ${abgerechnetBis(getDb())})` : ''),
+    details: `Sicherheitskopie: ${kopie}, ${uploadFiles.length} Upload-Datei(en), ${documentFiles.length} Dokument(e), ${avatarFiles.length} Profilbild(er)`,
     ip: req.ip,
   });
 

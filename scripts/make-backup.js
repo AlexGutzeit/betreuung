@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Nächtliche Sicherung der Arbeitsdoku — vom Zeitplan des Servers aufgerufen (4× täglich).
+// Nächtliche Sicherung der Betreuungs-App — vom Zeitplan des Servers aufgerufen (4× täglich).
 //
 // WARUM DIESE DATEI IM REPO LIEGT: Sie lag bis 09.09.2026 NUR auf dem Server. Damit war sie
 // unversioniert, ungeprüft und bei jedem Neuaufsetzen von Hand nachzubauen — für das Programm,
@@ -30,7 +30,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const APP = process.env.ARBEITSDOKU_APP || path.join(__dirname, '..');
+const APP = process.env.BETREUUNG_APP || path.join(__dirname, '..');
 require(path.join(APP, 'node_modules', 'dotenv')).config({ path: path.join(APP, '.env') });
 
 const { ZipArchive } = require(path.join(APP, 'node_modules', 'archiver'));
@@ -38,7 +38,7 @@ const krypto = require(path.join(APP, 'backup-krypto'));
 
 // Pfade aus der `.env` sind RELATIV zur App, nicht zum Arbeitsverzeichnis.
 //
-// Am 10.09.2026 fielen zwei naechtliche Sicherungen aus: `DB_PATH=./data/arbeitsdoku.db` steht so
+// Am 10.09.2026 fielen zwei naechtliche Sicherungen aus: `DB_PATH=./data/betreuung.db` steht so
 // in der `.env`, und cron startet im Heimatverzeichnis — dort gibt es kein `./data`. Die App
 // selbst merkt davon nichts, weil systemd sie im App-Verzeichnis startet. Mein Handlauf am Abend
 // zuvor lief aus demselben Grund durch: Ich stand zufaellig im richtigen Verzeichnis.
@@ -46,14 +46,14 @@ const krypto = require(path.join(APP, 'backup-krypto'));
 const ausApp = (wert, ...standard) =>
   wert ? (path.isAbsolute(wert) ? wert : path.resolve(APP, wert)) : path.join(APP, ...standard);
 
-const DB_PATH = ausApp(process.env.DB_PATH, 'data', 'arbeitsdoku.db');
+const DB_PATH = ausApp(process.env.DB_PATH, 'data', 'betreuung.db');
 const ENV_PATH = path.join(APP, '.env');
 // Beim Aufrufargument bleibt das Arbeitsverzeichnis massgeblich — das erwartet man auf der
 // Kommandozeile. Nur der Wert aus der `.env` haengt an der App.
 const OUT_DIR = process.argv[2]
   ? path.resolve(process.argv[2])
   : (process.env.BACKUP_OUT ? path.resolve(APP, process.env.BACKUP_OUT)
-                            : path.join(path.dirname(APP), 'arbeitsdoku-backups'));
+                            : path.join(path.dirname(APP), 'betreuung-backups'));
 const KEEP = Number(process.env.BACKUP_KEEP || 60);   // 4x taeglich -> 15 Tage
 
 const teile = [
@@ -94,7 +94,7 @@ async function empfaengerLesen() {
 }
 
 function dateienSammeln(archive, mitEnv) {
-  archive.file(DB_PATH, { name: 'arbeitsdoku.db' });
+  archive.file(DB_PATH, { name: 'betreuung.db' });
   for (const { dir, name } of teile) lauf(archive, dir, name);
   if (mitEnv && fs.existsSync(ENV_PATH)) archive.file(ENV_PATH, { name: '.env' });
 }
@@ -114,7 +114,7 @@ function lauf(archive, dir, prefix) {
 }
 
 function altesEntfernen() {
-  const muster = /^arbeitsdoku_backup_.*\.(zip|adbk)$/;
+  const muster = /^betreuung_backup_.*\.(zip|adbk)$/;
   const dateien = fs.readdirSync(OUT_DIR).filter(f => muster.test(f)).sort();
   for (const f of dateien.slice(0, Math.max(0, dateien.length - KEEP))) {
     try { fs.unlinkSync(path.join(OUT_DIR, f)); melde('alt entfernt: ' + f); } catch (_) {}
@@ -124,7 +124,7 @@ function altesEntfernen() {
 (async () => {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   if (!fs.existsSync(DB_PATH)) {
-    // Den GEMEINTEN Pfad mitschreiben, nicht den geschriebenen: „DB fehlt: ./data/arbeitsdoku.db"
+    // Den GEMEINTEN Pfad mitschreiben, nicht den geschriebenen: „DB fehlt: ./data/betreuung.db"
     // sagt nicht, wo gesucht wurde, und genau daran lag es beim Ausfall am 10.09.2026.
     console.error(`[backup] DB fehlt: ${DB_PATH} (App ${APP}, DB_PATH=${process.env.DB_PATH || '—'})`);
     process.exit(1);
@@ -136,7 +136,7 @@ function altesEntfernen() {
   const n = new Date();
   const p = (x) => String(x).padStart(2, '0');
   const ts = `${n.getFullYear()}${p(n.getMonth() + 1)}${p(n.getDate())}-${p(n.getHours())}${p(n.getMinutes())}${p(n.getSeconds())}`;
-  const ziel = path.join(OUT_DIR, `arbeitsdoku_backup_${ts}.${verschluesselt ? 'adbk' : 'zip'}`);
+  const ziel = path.join(OUT_DIR, `betreuung_backup_${ts}.${verschluesselt ? 'adbk' : 'zip'}`);
   const tmp = ziel + '.part';
 
   if (!verschluesselt) {

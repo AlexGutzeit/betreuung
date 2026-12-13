@@ -10,6 +10,7 @@ const { kontobremse } = require('../kontobremse');
 const zf = require('../zweifaktor');
 const totp = require('../totp');
 const { zustand: zweiFaktorZustand } = require('./twofa');
+const { kontoRuht } = require('../rechte');
 
 const router = express.Router();
 
@@ -73,10 +74,11 @@ router.post('/login', loginLimiter, async (req, res) => {
   // hat seine eigene Bremse je Konto, siehe zweiFaktorLimiter.)
   kontoBremse.erfolg(bremsName(username));
 
-  // Ausgestellte Mitarbeiter koennen sich nicht mehr anmelden (Daten bleiben erhalten).
-  if (user.active === 0) {
-    logAudit(db, { userId: user.id, username, action: 'login_failed', details: 'Account ausgestellt', ip: req.ip });
-    return res.status(403).json({ error: 'Dieser Account ist ausgestellt. Bitte wende dich an die Verwaltung.' });
+  // Ausgestellte Konten können sich nicht mehr anmelden (Daten bleiben erhalten). Dasselbe gilt für
+  // Eltern, deren Familie im Papierkorb liegt — ihr Konto ruht, bis die Familie wiederhergestellt ist.
+  if (user.active === 0 || kontoRuht(db, user)) {
+    logAudit(db, { userId: user.id, username, action: 'login_failed', details: user.active === 0 ? 'Konto ausgestellt' : 'Familie ruht', ip: req.ip });
+    return res.status(403).json({ error: 'Dieses Konto ist ausgestellt. Bitte wende dich an die Leitung.' });
   }
 
   // Zweiter Faktor noetig? Entschieden wird nach Rolle, eingerichtetem Authenticator und dem
@@ -137,14 +139,12 @@ function anmeldeAntwort(db, user) {
       username: user.username,
       name: user.name,
       role: user.role,
-      target_hours_per_week: user.target_hours_per_week,
-      start_overtime: user.start_overtime || 0,
-      // Alle Rechte (can_*) aus der Zeile — NICHT aufgezählt (R8). Aufgezählt fehlte can_products_add,
-      // und bis refreshUser() antwortete, kannte die Oberfläche das Einlernrecht nicht. Ein neues
-      // Recht kommt so von selbst mit (Muster „parallele Listen").
+      familie_id: user.familie_id || null,   // nur Eltern
+      // Alle Rechte (can_*) aus der Zeile — NICHT aufgezählt: Ein neues Recht kommt so von selbst mit,
+      // und die Oberfläche kennt es schon vor dem ersten refreshUser().
       ...Object.fromEntries(Object.keys(user).filter(k => k.startsWith('can_')).map(k => [k, !!user[k]])),
-      work_start: user.work_start || null,  // leer = Firmenwert aus den Einstellungen
-      birth_date: user.birth_date || null   // leer = Alter unbekannt -> strengerer Jugendschutz
+      // 0 = das Passwort hat jemand anderes vergeben — die Startseite bittet dann, es zu ändern
+      passwort_selbst: user.passwort_selbst ? 1 : 0,
     },
   };
 }
@@ -236,9 +236,7 @@ router.get('/me', authenticate, (req, res) => {
   res.json({ user: req.user, zwei_faktor: zweiFaktorZustand(getDb(), req.user) });
 });
 
-// Eigenes Passwort aendern. Bis hierher konnte das NIEMAND selbst — nur Chef/Admin konnten es
-// fuer andere zuruecksetzen (routes/users.js). Ein Mitarbeiter, dessen Passwort jemand mitgelesen
-// hat, war darauf angewiesen, dass ein Vorgesetzter Zeit hat.
+// Eigenes Passwort ändern — für jede Rolle, auch Eltern (die ihr Startpasswort von der Leitung haben).
 //
 // Das aktuelle Passwort ist Pflicht: Sonst koennte jemand an einem unbeaufsichtigten, noch
 // angemeldeten Geraet das Passwort aendern und sich den Zugang dauerhaft sichern.
@@ -270,7 +268,7 @@ router.put('/password', authenticate, async (req, res) => {
     if (verstoss) return res.status(400).json({ error: verstoss });
     if (neu === aktuell) return res.status(400).json({ error: 'Das neue Passwort muss sich vom bisherigen unterscheiden' });
 
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(await bcrypt.hash(neu, 10), req.user.id);
+    db.prepare('UPDATE users SET password_hash = ?, passwort_selbst = 1 WHERE id = ?').run(await bcrypt.hash(neu, 10), req.user.id);
     const stand = sitzungenBeenden(db, req.user.id);
     logAudit(db, { userId: req.user.id, username: reihe.username, action: 'password_self_change',
       details: 'Alle anderen Anmeldungen beendet', ip: req.ip });
@@ -281,8 +279,8 @@ router.put('/password', authenticate, async (req, res) => {
   }
 });
 
-// Auf ALLEN Geräten abmelden. Der Fall dahinter: Handy verloren, Rechner beim Kunden stehen
-// gelassen, oder das ungute Gefühl nach einem Passwortwechsel.
+// Auf ALLEN Geräten abmelden. Der Fall dahinter: Handy verloren, an einem fremden Rechner
+// angemeldet geblieben, oder das ungute Gefühl nach einem Passwortwechsel.
 //
 // Der Aufrufer bekommt sofort ein frisches Token — sonst wuerde er sich mit dem Klick auch selbst
 // hinauswerfen, was niemand erwartet.

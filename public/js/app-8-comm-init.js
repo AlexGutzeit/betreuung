@@ -1222,7 +1222,7 @@ function renderNoteList(notes) {
     const ownerInfo = !isOwner ? `<span>von ${esc(n.owner_name)}</span>` : '';
     const sharesInfo = (n.shares && n.shares.length)
       ? `<span>Geteilt mit: ${n.shares.map(s => esc(s.user_name)).join(', ')}</span>` : '';
-    const accessBadge = !isOwner ? `<span class="badge badge-${n.access_level === 'write' ? 'chef' : 'mitarbeiter'}">${n.access_level === 'write' ? 'Schreibzugriff' : 'Lesezugriff'}</span>` : '';
+    const accessBadge = !isOwner ? `<span class="badge badge-${n.access_level === 'write' ? 'leitung' : 'betreuer'}">${n.access_level === 'write' ? 'Schreibzugriff' : 'Lesezugriff'}</span>` : '';
     // Gäste von außerhalb (Etappe C) — nur die Eigentümerin bekommt die Zahl
     const gaesteBadge = isOwner && n.gaeste ? `<span class="badge notiz-gaeste-badge" title="Gäste von außerhalb der Firma">&#128279; ${n.gaeste} ${n.gaeste === 1 ? 'Gast' : 'Gäste'}</span>` : '';
     const isExpanded = _expandedNoteId === n.id;
@@ -1795,7 +1795,7 @@ function getAbsencesForDay(userId, date, absences) {
 }
 
 function isManagerRole() {
-  return S.user && (S.user.role === 'admin' || S.user.role === 'chef' || S.user.role === 'buchhalter');
+  return S.user && (S.user.role === 'admin' || S.user.role === 'leitung' || S.user.role === 'buchhalter');
 }
 
 function renderAbsenceCard(a, opts = {}) {
@@ -1803,7 +1803,7 @@ function renderAbsenceCard(a, opts = {}) {
   // Schreibaktionen auf Abwesenheiten nur Chef/Admin (Buchhalter ist read-only); eigene bleiben editierbar.
   const canEdit = isChefOrAdmin() || a.user_id === S.user?.id;
   const isManagerEntry = a.created_by && a.created_by !== a.user_id;
-  const isSelfChefAdmin = a.user_id === S.user?.id && ['admin','chef'].includes(S.user?.role);
+  const isSelfChefAdmin = a.user_id === S.user?.id && ['admin','leitung'].includes(S.user?.role);
   const canApprove = isChefOrAdmin() && a.status === 'pending' && !isManagerEntry && (a.user_id !== S.user?.id || isSelfChefAdmin);
   const canAcknowledge = isChefOrAdmin() && a.status === 'active' && ['krank','berufsschule','innung'].includes(a.type) && !a.notified_at && (a.user_id !== S.user?.id || isSelfChefAdmin);
   // MA-Akzeptanz für Manager-eingetragene pending-Einträge
