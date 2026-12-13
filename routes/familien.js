@@ -263,7 +263,8 @@ kinder.put('/:id/kontakte', authenticate, (req, res) => {
     db.prepare(`UPDATE kinder SET updated_at = ${JETZT} WHERE id = ?`).run(kind.id);
   })();
   // Im Protokoll: wer abholen darf (das ist die Auskunft, auf die es später ankommt) — keine Telefonnummern
-  audit(req, 'kind_kontakte', `Kind ${kind.id} „${b.kindName(kind)}": ${neu.length} Kontakt(e); abholberechtigt: ${neu.filter(k => k[3]).map(k => k[0]).join(', ') || 'niemand'}`);
+  const abholer = neu.filter(k => k[3]).map(k => k[0]).join(', ') || 'niemand';
+  audit(req, 'kind_kontakte', `Kind ${kind.id} „${b.kindName(kind)}": ${neu.length} Kontakt(e); abholberechtigt: ${abholer}`);
   broadcast('familien', req.headers['x-tab-id']);
   res.json({ kind: kindAusgeben(db, db.prepare('SELECT * FROM kinder WHERE id = ?').get(kind.id), true) });
   if (rechte.istEltern(req.user)) steckbriefMelden(db, req, kind, ['Kontakte']);

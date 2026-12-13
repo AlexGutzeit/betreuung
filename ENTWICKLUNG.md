@@ -1,0 +1,168 @@
+# Werkstattbuch
+
+Wie die App gedacht ist — für alle, die daran weiterbauen. Was sie kann, steht im [README](README.md); hier
+steht, **warum** sie so gebaut ist und worauf man beim Ändern achten muss.
+
+## Grundentscheidungen
+
+**Das Kind ist ein Eintrag, kein Konto.** Konten haben nur Erwachsene. Eltern hängen an einer *Familie*, Kinder
+auch — so sehen beide Elternteile dasselbe, Geschwister erscheinen gemeinsam, und eine Lesebestätigung oder
+Zusage gilt *je Familie*, nicht je Person.
+
+**Vier Rollen, eine Regelstelle.** `admin`, `leitung`, `betreuer`, `eltern`. Wer was darf, steht in
+[`rechte.js`](rechte.js) — und nur dort. Die Oberfläche hat einen Spiegel davon (`istTeam()`, `darfTermine()` …
+in `public/js/app-1-core.js`), der aber nur entscheidet, was *angezeigt* wird. Geprüft wird immer am Server.
+
+**Eltern sehen nur die eigene Familie.** Jede Route, die ein Kind berührt, holt es über
+`rechte.kindFuer(db, user, id)` bzw. `rechte.kinderVon(db, user)`. Ein fremdes Kind ist für Eltern „nicht
+gefunden" (404), nicht „verboten" — so verrät die Antwort nicht einmal, dass es existiert.
+`tests/rechte-eltern.js` läuft dafür alle Routen mit einem Elternkonto ab.
+
+**Mitteilen statt genehmigen.** Krank- und Urlaubsmeldungen der Eltern sind Mitteilungen. Das Team hakt sie
+als *gesehen* ab; abgelehnt wird nichts.
+
+**Was das Team selbst einträgt, hat es gesehen.** Zähler und „neu"-Marken entstehen nur durch das, was von der
+jeweils anderen Seite kommt.
+
+**Keine Fotos.** Bewusst zurückgestellt, bis Einwilligungen und Speicherort geklärt sind.
+
+## Aufbau
+
+```
+server.js            Start, Sicherheits-Kopfzeilen, Schranken, Einhängen der Routen
+rechte.js            wer darf was — die einzige Regelstelle
+betreuung.js         Fachregeln ohne Datenbankwissen: Kalendertage, gebuchte Zeiten, Schließtage, Texte
+feiertage.js         gesetzliche Feiertage je Bundesland
+scheduler.js         Minutenlauf (Erinnerungen) und Tageslauf (Aufräumen, Serien nachziehen)
+push.js              Web-Push: Kategorien, wer bekommt was
+sse.js               Live-Signale an offene Browser
+reste.js             was beim Löschen mitgehen muss (siehe „Löschen")
+konto-loeschen.js    Konto, Kind, Familie endgültig entfernen — mit Vorschau
+database/init.js     Schema und Erstkonten
+routes/              je Thema eine Datei
+public/              Oberfläche (ohne Bauschritt)
+tests/               je Datei ein eigenständiges Prüfprogramm
+```
+
+### Daten
+
+- `familien` → `kinder` (mit `kind_kontakte`); `users.familie_id` verbindet Elternkonten mit ihrer Familie.
+- Je Kind und Tag: `anwesenheit` (gebracht/abgeholt), `tagesnotizen`, `abholungen` (wer holt heute ab).
+- `kind_abwesenheit` (krank, Urlaub, sonst), `vorrat` (Bitten), `termine` mit `termin_serien`,
+  `termin_zusagen` und `termin_beitraege` (wer bringt was), `nachrichten` mit `nachricht_gelesen`,
+  `bulletin_entries` mit `bulletin_gelesen`.
+- Das Schema steht **einmal** in `schemaSichern()`; neue Spalten kommen über `spalteSichern()` dazu, damit
+  eine ältere Datenbank beim Start ohne Handarbeit nachzieht.
+
+**Kalendertage sind Text** (`'2026-12-24'`), Uhrzeiten auch (`'07:30'`), beides in deutscher Ortszeit. Gerechnet
+wird über `betreuung.tagPlus()` und Verwandte, nie mit `+ 86400000`: An den Tagen der Zeitumstellung ist ein
+Tag 23 oder 25 Stunden lang. Zeitstempel der Datenbank (`created_at` …) sind dagegen UTC.
+
+**sql.js hält die Datenbank im Arbeitsspeicher** und schreibt sie im Takt in die Datei. Daraus folgt: Es darf
+nie ein zweiter Prozess dieselbe Datei beschreiben — der letzte Schreiber gewinnt und überschreibt den anderen.
+Hilfsskripte arbeiten deshalb auf einer Kopie oder bei gestopptem Server.
+
+### Löschen
+
+Drei Stufen, absichtlich getrennt:
+
+1. **Papierkorb** (`deleted_at`): Familien, Kinder, Termine, Abwesenheiten, Nachrichten. Rückholbar durch die
+   Leitung. Die Elternkonten einer Familie im Papierkorb *ruhen* (`rechte.kontoRuht`) — sie kommen nicht mehr
+   in die App, sind nach dem Wiederherstellen aber unverändert da.
+2. **Ausstellen** eines Kontos: kein Zugang mehr, alles bleibt.
+3. **Endgültig löschen** (nur Administrator): `konto-loeschen.js` zeigt vorher, was mitgeht und was bleibt.
+
+Der Fremdschlüssel-Schutz von SQLite ist bewusst **aus**: sql.js schaltet ihn beim Speichern ohnehin ab, er
+gälte also nur bis zum ersten Schreiben in die Datei — das Verhalten hinge an der Uhrzeit. Was an einem
+Datensatz hängt, zählt darum [`reste.js`](reste.js) auf. **Wer eine
+Tabelle anlegt, die auf Kinder, Familien oder Konten verweist, trägt sie dort ein** — `tests/reste.js` findet
+Tabellen, die fehlen.
+
+### Live, Zähler, Push
+
+**Live-Signale tragen keine Daten.** `broadcast('termine')` sagt nur: „an den Terminen hat sich etwas getan".
+Die offene Seite holt sich daraufhin frisch, was *sie* sehen darf — so kann ein Signal nie etwas verraten.
+Welche Seite auf welches Signal hört, steht in der Tabelle `LIVE` (`app-2-auth-layout.js`).
+Wer gerade in der Seite tippt, dem wird sie nicht neu aufgebaut; ein offener Nachrichten-Faden wird nur ergänzt.
+
+**Zähler am Menü** gibt es in zwei Sorten ([`routes/badges.js`](routes/badges.js)):
+
+- *seit dem letzten Besuch* (Aushänge, Notizen, Tagesnotiz) — fällt beim Öffnen der Seite auf null;
+- *solange offen* (Nachrichten, Krankmeldungen, Abholmeldungen, Vorrat, unbestätigte Aushänge) — verschwindet
+  erst, wenn die Sache erledigt ist.
+
+Die Regel dahinter: **Ein Zähler steht an dem Menüpunkt, auf dessen Seite man ihn loswird.** Sonst bleibt er
+stehen und niemand weiß, warum.
+
+**Push** hat Kategorien, die jeder für sich abschalten kann (`push.js → KATEGORIEN`). Ausnahme sind Meldungen
+mit `dringend: true` — „Betreuung fällt aus" kommt immer an.
+
+### Zeitplaner
+
+`scheduler.js` kennt zwei Takte: jede Minute `erinnerungenPruefen` (Termin-Erinnerung am Vorabend zur
+eingestellten Uhrzeit, Notiz-Erinnerungen) und einmal am Tag das Aufräumen (abgelaufene Aushänge, alter
+Papierkorb, Serien in die Zukunft nachziehen). Was verschickt wurde, merkt sich `termin_erinnert` — ein
+Neustart schickt nichts doppelt. Lief der Server zur Uhrzeit nicht, holt der nächste Lauf am selben Abend es
+nach; am nächsten Morgen verfällt die Erinnerung.
+
+**Serien** sind ausgeschriebene Einzeltermine mit gemeinsamer `serie_id`, keine Regel, die beim Anzeigen
+berechnet wird. Das macht „nur diesen Termin ändern" trivial und hält Zusagen am einzelnen Termin.
+
+## Oberfläche
+
+Klassische Skripte ohne Module, in fester Reihenfolge von `index.html` geladen; alles ist global. Das ist
+gewollt schlicht — kein Bauschritt, jede Datei direkt lesbar.
+
+- **Eine Seite = eine Funktion** `async function renderX()`: Rahmen zeichnen, `seiteLaden()` holt die Daten,
+  dann Inhalt und Ereignisse. Die Adresse (`#/kalender`) wählt sie in `seiteWaehlen()` aus.
+- **Seitenwache:** Eine Seitenfunktion zeichnet nur, wenn ihre Adresse noch die aktuelle ist. Wer aus einer
+  Seite heraus eine *andere* zeigen will, wechselt die Adresse (`navigate()`), statt deren Funktion zu rufen.
+- **Dialoge:** `formDialog()` aus `bausteine.js` für alles mit Feldern (liefert das Ergebnis oder `null`;
+  `return false` in `beiOk` hält ihn offen, `box.fehler()` zeigt den Grund), `confirmModal()` und
+  `choiceModal()` für Rückfragen. „Zurück" am Handy schließt den Dialog, nicht die Seite.
+- **Texte aus der Datenbank** gehen immer durch `esc()` bzw. `textHtml()` ins HTML.
+- Nach jeder Änderung an Dateien unter `public/`: `CACHE_VERSION` in `sw.js` und das `?v=` in `index.html`
+  hochzählen — sonst sieht ein installiertes Handy weiter den alten Stand.
+
+**Eine neue Seite** braucht: die Funktion (eigene Datei `seite-….js`, in `index.html` eintragen), einen Eintrag
+in `SEITEN` und `seiteWaehlen()` (`app-1-core.js`), einen Menüpunkt in `menuePunkte()` und — wenn sie live
+mitlaufen soll — eine Zeile in `LIVE`. Dann eine Zeile in `tests/ui-seiten.js`.
+
+## Tests
+
+Jede Datei unter `tests/` läuft allein: `node tests/<name>.js`. Ende mit Exit-Code 0 heißt bestanden.
+
+- **Server-Tests** nutzen `tests/hilfen/app.js`: die echte App im selben Prozess, frische Datenbank, Push
+  abgefangen (`t.gemeldet()` zeigt, wer welche Meldung bekommen hätte).
+- **Oberflächentests** (`ui-*.js`) nutzen `tests/hilfen/browser.js`: eigener Server mit Beispieldaten, echter
+  Browser ohne Fenster, mehrere Menschen gleichzeitig. Konsolen- und Skriptfehler werden mitgelesen —
+  `t.fehlerfrei()` macht daraus eine Prüfung.
+- Die übrigen Tests stammen aus dem Unterbau und starten sich ihren Server selbst.
+
+Zwei Gewohnheiten, die sich bewährt haben:
+
+**Gegenprobe.** Ein grüner Test beweist nur etwas, wenn er rot wird, sobald die Regel fehlt. Nach einem neuen
+Test die geprüfte Stelle kurz absichtlich kaputt machen und nachsehen, ob er es merkt. Mehrfach war die
+Antwort zunächst „nein".
+
+**Nachsehen, was ankommt.** Oberflächentests prüfen nach jedem Klick am Server nach, was gespeichert ist —
+nicht nur, was die Seite danach anzeigt.
+
+**Zeitfallen:** Tests rechnen mit „heute" in deutscher Ortszeit und mit Wochentagen. Feste Daten in der Zukunft
+werden irgendwann Vergangenheit; relative Daten (`heute + 9, nächster Werktag`) altern nicht.
+
+## Was aus der Vorlage stammt
+
+Anmeldung mit gleitender Sitzung und Bremse gegen Durchprobieren, Zwei-Faktor (TOTP), Profilbild, Web-Push,
+verschlüsselte Sicherungen und Zurückspielen, Protokoll, Rechtstexte, Erscheinungsbild (Farbe, Logo, Icon),
+Notizen mit Live-Bearbeitung und Zeichnungen, Dokumente. Dort ist viel Erfahrung eingeflossen — die Kommentare
+an den jeweiligen Stellen erzählen sie. Zwei innere Kennungen der Verschlüsselung tragen deshalb noch den
+alten Namen (`arbeitsdoku-sicherung-v1`, `arbeitsdoku-2fa-v1`); sie zu ändern, brächte nichts außer
+Unverträglichkeit.
+
+## Offen
+
+- Datenschutz: Texte, Einwilligungsbogen, Löschfristen (z. B. Anwesenheit nach Vertragsende).
+- Wo die App laufen soll; danach `deploy.sh` und die Sicherung auf einen zweiten Rechner einrichten.
+- Fotos — erst mit geklärter Einwilligung.
+- Ideen: Essensplan der Woche, Kalender-Abo (iCal), Übergabe-Unterschrift beim Abholen, mehrere Gruppen.
