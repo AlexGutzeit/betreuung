@@ -106,7 +106,9 @@ tag.put('/:kindId', authenticate, rechte.nurTeam, (req, res) => {
   if (e.abgeholt_von !== undefined) { neu.abgeholt_von = b.text(e.abgeholt_von, 80); if (neu.abgeholt_von === null) return res.status(400).json({ error: 'Abgeholt von: der Text ist zu lang.' }); }
   if (e.notiz !== undefined) { neu.notiz = b.text(e.notiz, 300); if (neu.notiz === null) return res.status(400).json({ error: 'Die Notiz ist zu lang (höchstens 300 Zeichen).' }); }
   if (neu.abgeholt && !neu.gebracht) return res.status(400).json({ error: 'Bitte zuerst eintragen, wann das Kind gebracht wurde.' });
-  if (neu.gebracht && neu.abgeholt && neu.abgeholt <= neu.gebracht) return res.status(400).json({ error: 'Die Abholzeit muss nach der Bringzeit liegen.' });
+  // Gleiche Minute ist erlaubt (ein Kind, das an der Tür gleich wieder mitgenommen wird, zählt mit 0:00) —
+  // nur ein Abholen VOR dem Bringen ist ein Tippfehler.
+  if (neu.gebracht && neu.abgeholt && neu.abgeholt < neu.gebracht) return res.status(400).json({ error: 'Die Abholzeit liegt vor der Bringzeit.' });
 
   const leer = !neu.gebracht && !neu.abgeholt && !neu.abgeholt_von && !neu.notiz;
   if (leer) db.prepare('DELETE FROM anwesenheit WHERE kind_id = ? AND datum = ?').run(kind.id, datum);
