@@ -55,8 +55,8 @@ Chat der Eltern untereinander.
 
 | Rolle | Wer | Darf |
 |---|---|---|
-| **Administrator** | Technik | alles, dazu Protokoll, endgültiges Löschen, Sicherungen |
-| **Leitung** | Tagesmutter / Tagesvater | alles Fachliche: Familien, Konten, Einstellungen, Papierkorb |
+| **Administrator** | Technik | alles, dazu Protokoll, endgültiges Leeren des Papierkorbs, Sicherungen |
+| **Leitung** | Tagesmutter / Tagesvater | alles Fachliche: Familien, Konten (anlegen, sperren, löschen), Einstellungen, Papierkorb |
 | **Betreuer/in** | Mitarbeitende, Vertretung | den Betreuungstag (Anwesenheit, Tagesnotiz, Vorrat, Nachrichten, Krankmeldungen); einzeln zuschaltbar: Aushänge, Kalender, Dokumente, Kinder und Familien |
 | **Eltern** | je Elternteil ein Zugang | sehen nur die Kinder der eigenen Familie |
 

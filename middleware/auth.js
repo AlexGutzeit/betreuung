@@ -136,7 +136,7 @@ function sitzungPruefen(db, decoded) {
   if (!user) return { code: GRUND.GELOESCHT, error: 'Dieses Konto gibt es nicht mehr.' };
   // Ausgestellte (active=0) Nutzer werden sofort ausgesperrt — auch wenn ihr Token noch nicht abgelaufen ist.
   // Prüfung läuft live gegen die DB: Wiedereinstellen (active=1) lässt dasselbe Token wieder greifen.
-  if (user.active === 0) return { code: GRUND.AUSGESTELLT, error: 'Dieses Konto ist ausgestellt. Bitte wende dich an die Leitung.' };
+  if (user.active === 0) return { code: GRUND.AUSGESTELLT, error: 'Dieses Konto ist gesperrt. Bitte wende dich an die Leitung.' };
   // Eltern, deren Familie im Papierkorb liegt (oder die keiner Familie mehr angehören): Das Konto ruht.
   if (require('../rechte').kontoRuht(db, user)) return { code: GRUND.AUSGESTELLT, error: 'Dieses Konto ruht. Bitte wende dich an die Leitung.' };
 

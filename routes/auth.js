@@ -77,8 +77,8 @@ router.post('/login', loginLimiter, async (req, res) => {
   // Ausgestellte Konten können sich nicht mehr anmelden (Daten bleiben erhalten). Dasselbe gilt für
   // Eltern, deren Familie im Papierkorb liegt — ihr Konto ruht, bis die Familie wiederhergestellt ist.
   if (user.active === 0 || kontoRuht(db, user)) {
-    logAudit(db, { userId: user.id, username, action: 'login_failed', details: user.active === 0 ? 'Konto ausgestellt' : 'Familie ruht', ip: req.ip });
-    return res.status(403).json({ error: 'Dieses Konto ist ausgestellt. Bitte wende dich an die Leitung.' });
+    logAudit(db, { userId: user.id, username, action: 'login_failed', details: user.active === 0 ? 'Konto gesperrt' : 'Familie ruht', ip: req.ip });
+    return res.status(403).json({ error: 'Dieses Konto ist gesperrt. Bitte wende dich an die Leitung.' });
   }
 
   // Zweiter Faktor noetig? Entschieden wird nach Rolle, eingerichtetem Authenticator und dem
@@ -191,7 +191,7 @@ router.post('/login/2fa', zweiFaktorLimiter, (req, res) => {
     const db = getDb();
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(entschluesselt.userId);
     if (!user) return res.status(401).json({ error: 'Ungültige Anmeldedaten' });
-    if (user.active === 0) return res.status(403).json({ error: 'Dieser Account ist ausgestellt. Bitte wende dich an die Verwaltung.' });
+    if (user.active === 0) return res.status(403).json({ error: 'Dieses Konto ist gesperrt. Bitte wende dich an die Leitung.' });
 
     const geheim = zf.geheimnisLesen(db, user.id);
     const schritt = geheim ? totp.pruefe(geheim, code) : null;

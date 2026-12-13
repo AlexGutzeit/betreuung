@@ -175,7 +175,7 @@ function _abmeldeHinweis(grund, gesichert) {
       + (gesichert ? ' Deine nicht gespeicherten Eingaben sind gesichert und werden dir danach wieder angeboten.' : '');
   }
   if (grund === 'SITZUNG_BEENDET') return 'Diese Anmeldung wurde auf allen Geräten beendet. Bitte melde dich neu an.';
-  if (grund === 'KONTO_AUSGESTELLT') return 'Dieses Konto ist ausgestellt oder ruht. Bitte wende dich an die Leitung.';
+  if (grund === 'KONTO_AUSGESTELLT') return 'Dieses Konto ist gesperrt oder ruht. Bitte wende dich an die Leitung.';
   if (grund === 'KONTO_GELOESCHT') return 'Dieses Konto gibt es nicht mehr.';
   return 'Bitte melde dich neu an.';
 }

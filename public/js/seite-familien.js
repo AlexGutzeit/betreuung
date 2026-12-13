@@ -99,13 +99,13 @@ async function kontoFormular(alt, opts = {}) {
 /** Was man mit einem bestehenden Konto tun kann — ein Menü. Liefert true, wenn sich etwas geändert hat. */
 async function kontoAktionen(u, opts = {}) {
   const selbst = u.id === S.user.id;
-  const wahl = await choiceModal(`${u.username} · ${roleName(u.role)}${u.active ? '' : ' · ausgestellt'}${u.active && !u.passwort_selbst ? '\nHat das Startpasswort noch nicht geändert.' : ''}`, [
+  const wahl = await choiceModal(`${u.username} · ${roleName(u.role)}${u.active ? '' : ' · gesperrt'}${u.active && !u.passwort_selbst ? '\nHat das Startpasswort noch nicht geändert.' : ''}`, [
     { value: 'aendern', label: '✏️  Name, Benutzername' + (u.role === 'eltern' ? ', Familie' : ', Rolle und Rechte') + ' ändern' },
     ...(u.active ? [{ value: 'passwort', label: '🔑  Neues Passwort vergeben' }] : []),
     ...(u.active && u.zwei_faktor ? [{ value: '2fa', label: '📱  Zwei-Faktor zurücksetzen (Handy verloren)' }] : []),
-    ...(u.active && !selbst ? [{ value: 'aus', label: '🚫  Ausstellen (kein Zugang mehr, alles bleibt)', danger: true }] : []),
-    ...(!u.active ? [{ value: 'an', label: '✅  Wieder aktivieren', primary: true }] : []),
-    ...(!u.active && isAdmin() && !selbst ? [{ value: 'loeschen', label: '🗑️  Endgültig löschen', danger: true }] : []),
+    ...(u.active && !selbst ? [{ value: 'aus', label: '🚫  Sperren (vorübergehend kein Zugang)' }] : []),
+    ...(!u.active ? [{ value: 'an', label: '✅  Sperre aufheben', primary: true }] : []),
+    ...(!selbst && istLeitung() ? [{ value: 'loeschen', label: '🗑️  Konto löschen', danger: true }] : []),
   ], { title: u.name });
   try {
     if (wahl === 'aendern') return await kontoFormular(u, opts);
@@ -127,14 +127,18 @@ async function kontoAktionen(u, opts = {}) {
       await api('POST', `/api/users/${u.id}/twofa-reset`); toast('Zurückgesetzt', 'success'); return true;
     }
     if (wahl === 'aus') {
-      if (!(await confirmModal(`${u.name} ausstellen?\n\nDas Konto kommt sofort nicht mehr in die App. Nichts wird gelöscht; du kannst es jederzeit wieder aktivieren.`, { okLabel: 'Ausstellen' }))) return false;
-      await api('POST', `/api/users/${u.id}/deactivate`); toast('Ausgestellt', 'success'); return true;
+      if (!(await confirmModal(`Den Zugang von ${u.name} sperren?\n\nDas Konto kommt sofort nicht mehr in die App. Nichts wird gelöscht; du kannst die Sperre jederzeit aufheben.`, { okLabel: 'Sperren' }))) return false;
+      await api('POST', `/api/users/${u.id}/deactivate`); toast('Gesperrt', 'success'); return true;
     }
-    if (wahl === 'an') { await api('POST', `/api/users/${u.id}/reactivate`); toast('Wieder aktiv', 'success'); return true; }
+    if (wahl === 'an') { await api('POST', `/api/users/${u.id}/reactivate`); toast('Sperre aufgehoben', 'success'); return true; }
     if (wahl === 'loeschen') {
       const v = await api('GET', `/api/users/${u.id}/loeschen-vorschau`);
       const bleibt = [[v.bleibt.aushaenge, 'Aushänge'], [v.bleibt.nachrichten, 'Nachrichten'], [v.bleibt.termine, 'Termine']].filter(([n]) => n).map(([n, t]) => `${n} ${t}`).join(', ');
-      if (!(await confirmModal(`${u.name} ENDGÜLTIG löschen?\n\nDas Konto ist danach weg und lässt sich nicht wiederherstellen.${v.geht.notizen ? `\nMit gelöscht: ${v.geht.notizen} eigene Notiz(en).` : ''}${bleibt ? `\nEs bleiben (unter dem Namen „${u.name}" bzw. „Gelöschtes Konto"): ${bleibt}.` : ''}`, { okLabel: 'Endgültig löschen' }))) return false;
+      // Was an einem Konto hängt, ist wenig — das sagt die Rückfrage, damit niemand aus Sorge um die Daten des Kindes zögert
+      const wasBleibt = u.role === 'eltern'
+        ? '\n\nDie Kinder und alles, was über sie geführt wird (Anwesenheit, Stundennachweis, Krankmeldungen), bleiben — das gehört zur Familie, nicht zu diesem Zugang.'
+        : '';
+      if (!(await confirmModal(`Das Konto von ${u.name} löschen?\n\n${u.name} kommt danach nicht mehr in die App; das lässt sich nicht rückgängig machen.${wasBleibt}${v.geht.notizen ? `\n\nMit gelöscht: ${v.geht.notizen === 1 ? 'eine eigene Notiz' : v.geht.notizen + ' eigene Notizen'}.` : ''}${bleibt ? `\n\nEs bleiben stehen: ${bleibt}.` : ''}`, { okLabel: 'Konto löschen' }))) return false;
       await api('DELETE', `/api/users/${u.id}`); toast('Gelöscht', 'success'); return true;
     }
   } catch (e) { toast(e.message, 'error'); }
@@ -180,7 +184,7 @@ async function renderFamilien() {
         <div><h4>Eltern</h4>
           ${f.eltern.map(e => `<button type="button" class="familie-konto${e.active ? '' : ' familie-konto--aus'}" data-konto="${e.id}"${pflegen ? '' : ' disabled'}>
             <span>${esc(e.name)}<small>${esc(e.username)}</small></span>
-            ${!e.active ? '<span class="marke marke--aus">ausgestellt</span>' : !e.passwort_selbst ? '<span class="marke marke--offen" title="Hat sich noch nicht angemeldet oder das Startpasswort noch nicht geändert">Startpasswort</span>' : ''}</button>`).join('') || leerHtml('noch kein Zugang')}
+            ${!e.active ? '<span class="marke marke--aus">gesperrt</span>' : !e.passwort_selbst ? '<span class="marke marke--offen" title="Hat sich noch nicht angemeldet oder das Startpasswort noch nicht geändert">Startpasswort</span>' : ''}</button>`).join('') || leerHtml('noch kein Zugang')}
           ${pflegen ? '<button class="btn btn-sm btn-outline" data-akt="konto-neu">+ Zugang für Eltern</button>' : ''}</div>
       </div></div>`;
   main.innerHTML = `<div class="seite">
@@ -229,7 +233,7 @@ async function renderTeam() {
       ${team.map(u => `<button type="button" class="team-zeile${u.active ? '' : ' team-zeile--aus'}" data-konto="${u.id}">
         ${avatarHtml(u, 40, 'initialen')}
         <span class="team-text"><strong>${esc(u.name)}</strong> <span class="badge badge-${esc(u.role)}">${roleName(u.role)}</span>${u.id === S.user.id ? ' <span class="marke">das bist du</span>' : ''}
-          ${!u.active ? '<span class="marke marke--aus">ausgestellt</span>' : !u.passwort_selbst ? '<span class="marke marke--offen">Startpasswort</span>' : ''}${u.zwei_faktor ? ' <span class="marke marke--gut" title="Zwei-Faktor eingerichtet">2FA</span>' : ''}
+          ${!u.active ? '<span class="marke marke--aus">gesperrt</span>' : !u.passwort_selbst ? '<span class="marke marke--offen">Startpasswort</span>' : ''}${u.zwei_faktor ? ' <span class="marke marke--gut" title="Zwei-Faktor eingerichtet">2FA</span>' : ''}
           <small>${esc(u.username)} · ${esc(rechte(u))}</small></span>
       </button>`).join('')}
     </div></div>`;

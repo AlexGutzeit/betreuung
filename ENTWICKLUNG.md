@@ -64,13 +64,18 @@ Hilfsskripte arbeiten deshalb auf einer Kopie oder bei gestopptem Server.
 
 ### Löschen
 
-Drei Stufen, absichtlich getrennt:
+Was aufbewahrt werden muss, hängt hier am **Kind** und an der **Familie** (Anwesenheit, Stundennachweis,
+Abwesenheiten) — nicht am Konto. Daraus folgt, wer wie gelöscht wird:
 
-1. **Papierkorb** (`deleted_at`): Familien, Kinder, Termine, Abwesenheiten, Nachrichten. Rückholbar durch die
+1. **Familien, Kinder, Termine, Abwesenheiten, Nachrichten: Papierkorb** (`deleted_at`). Rückholbar durch die
    Leitung. Die Elternkonten einer Familie im Papierkorb *ruhen* (`rechte.kontoRuht`) — sie kommen nicht mehr
-   in die App, sind nach dem Wiederherstellen aber unverändert da.
-2. **Ausstellen** eines Kontos: kein Zugang mehr, alles bleibt.
-3. **Endgültig löschen** (nur Administrator): `konto-loeschen.js` zeigt vorher, was mitgeht und was bleibt.
+   in die App, sind nach dem Wiederherstellen aber unverändert da. Endgültig aus dem Papierkorb entfernt nur
+   der Administrator; `konto-loeschen.js` zeigt vorher, was mitgeht.
+2. **Konten: einfach löschen** (Leitung und Administrator, `DELETE /api/users/:id`). An einem Zugang hängt
+   nichts, was bleiben müsste: Die eigenen Notizen gehen mit, Aushänge, Nachrichten und Termine bleiben stehen,
+   die Kinder sowieso. In einer Zeiterfassung wäre das anders — dort hängen die gearbeiteten Stunden am Konto.
+3. **Sperren** eines Kontos ist nur für „vorübergehend nicht": kein Zugang, nichts wird gelöscht, jederzeit
+   aufhebbar. (Im Code heißt das `active = 0` und `/deactivate`.)
 
 Der Fremdschlüssel-Schutz von SQLite ist bewusst **aus**: sql.js schaltet ihn beim Speichern ohnehin ab, er
 gälte also nur bis zum ersten Schreiben in die Datei — das Verhalten hinge an der Uhrzeit. Was an einem

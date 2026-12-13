@@ -245,23 +245,23 @@
   t.ok('die App bittet sie, das Startpasswort zu ändern', /Dein Passwort hat jemand für dich vergeben/.test(text));
   t.fehlerfrei();
 
-  t.abschnitt('Zugang ausstellen und wieder aktivieren');
+  t.abschnitt('Zugang sperren und Sperre aufheben');
   const tinaId = (await t.api(l, 'GET', '/api/users')).body.users.find(u => u.username === 'tina.probe').id;
   await l.click(`[data-konto="${tinaId}"]`);
   await t.dialogAuf(l);
-  await t.klick(l, 'Ausstellen');
-  t.ok('Ausstellen fragt nach und sagt, dass nichts gelöscht wird', /Nichts wird gelöscht/.test(await t.dialogAuf(l)));
-  await t.klick(l, 'Ausstellen');
+  await t.klick(l, 'Sperren');
+  t.ok('Sperren fragt nach und sagt, dass nichts gelöscht wird', /Nichts wird gelöscht/.test(await t.dialogAuf(l)));
+  await t.klick(l, 'Sperren');
   await t.dialogZu(l); await t.geladen(l);
-  t.ok('Marke „ausgestellt" am Konto', /Tina Probe.*ausgestellt/.test(await t.text(l, `[data-familie="${fam.id}"]`)));
+  t.ok('Marke „gesperrt" am Konto', /Tina Probe.*gesperrt/.test(await t.text(l, `[data-familie="${fam.id}"]`)));
   const raus = await t.api(tina, 'GET', '/api/start');
   t.ok('Tinas offene Sitzung kommt sofort nicht mehr an den Server', raus.status === 401 || raus.status === 403, raus.status);
   t.erwartet(/40[13]/);
   await l.click(`[data-konto="${tinaId}"]`);
   await t.dialogAuf(l);
-  await t.klick(l, 'Wieder aktivieren');
+  await t.klick(l, 'Sperre aufheben');
   await t.dialogZu(l); await t.geladen(l);
-  t.ok('wieder aktiv', !/ausgestellt/.test(await t.text(l, `[data-familie="${fam.id}"]`)));
+  t.ok('Sperre aufgehoben', !/gesperrt/.test(await t.text(l, `[data-familie="${fam.id}"]`)));
 
   t.abschnitt('Familie in den Papierkorb und zurück');
   await l.click(`[data-familie="${fam.id}"] [data-akt="familie-weg"]`);
@@ -275,6 +275,23 @@
   await l.click(`.pk-zeile[data-art="familie"][data-id="${fam.id}"] [data-akt="zurueck"]`);
   await t.sleep(600); await t.geladen(l);
   t.ok('wiederhergestellt: Mia ist zurück', (await t.api(l, 'GET', '/api/kinder')).body.kinder.some(k => k.vorname === 'Mia') && !/Familie Probe/.test(await t.text(l)));
+  t.fehlerfrei();
+
+  t.abschnitt('Ein Konto löschen — direkt, ohne es vorher zu sperren');
+  await t.gehe(l, 'familien');
+  const tinaNeu = await t.anmelden('tina.probe', { passwort: startPw });
+  await l.click(`[data-konto="${tinaId}"]`);
+  await t.dialogAuf(l);
+  await t.klick(l, 'Konto löschen');
+  let frage = await t.dialogAuf(l);
+  t.ok('die Rückfrage sagt, dass die Kinder und alles über sie bleiben', /Kinder und alles, was über sie geführt wird/.test(frage) && /bleiben/.test(frage), frage);
+  await t.klick(l, 'Konto löschen');
+  await t.dialogZu(l); await t.geladen(l);
+  t.ok('das Konto steht nicht mehr bei der Familie — das Kind schon', !/Tina Probe/.test(await t.text(l, `[data-familie="${fam.id}"]`)) && /Mia Probe/.test(await t.text(l, `[data-familie="${fam.id}"]`)));
+  const tinaRaus = await t.api(tinaNeu, 'GET', '/api/start');
+  t.ok('Tinas offene Sitzung gilt sofort nicht mehr', tinaRaus.status === 401, tinaRaus.status);
+  t.erwartet(/401/);
+  t.ok('Mia und ihre Familie gibt es weiter', (await t.api(l, 'GET', '/api/kinder')).body.kinder.some(k => k.vorname === 'Mia'));
   t.fehlerfrei();
 
   t.abschnitt('Teamkonto anlegen');

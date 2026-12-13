@@ -66,7 +66,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 | `audit-beschriftungen.js` | Jede protokollierte Aktion braucht eine Beschriftung (Alex, 26.08.2026) |
 | `audit-events.js` | Audit-Events-Test: prüft, dass login_success, logout (manuell), session_expired (abgelaufenes |
 | `aushang-lesestand.js` | Aushänge: wer sie sieht, wer gemeldet bekommt — und der Lesestand je Familie mit Bestätigung. |
-| `auth-active-guard.js` | API-Test (B1): Ein bereits ausgestelltes JWT wird sofort abgelehnt (401), sobald der Nutzer ausgestellt ist — |
+| `auth-active-guard.js` | API-Test (B1): Ein bereits ausgegebenes Token wird sofort abgelehnt (401), sobald das Konto gesperrt ist — |
 | `avatar-api.js` | Profilbilder: Hochladen, Ausliefern, Entfernen — und vor allem, wer sie NICHT sehen darf. |
 | `avatar-fehlt-ui.js` | Profilbild fehlt auf der Platte: keine hängenden Verbindungen, ein Abruf je Person, nicht dauernd neu fragen. |
 | `avatar-ui.js` | Profilbilder in der Oberfläche: hochladen, in der Kopfzeile sehen, wieder entfernen. |
@@ -92,7 +92,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 | `keine-geheimnisse.js` | Keine Geheimnisse im Repo (Alex, 01.10.2026). |
 | `kollab-buendel.js` | Das Bündel für die gemeinsamen Notizen (Etappe A, Schritt 2 — 26.09.2026). |
 | `kontakte-dokumente.js` | Kontaktliste (wer sieht wen und was), Profilbilder (wessen Gesicht Eltern sehen) und Dokumentenablage (welche Äste Eltern sehen). |
-| `konten.js` | Konten: wer wen anlegen, ändern, ausstellen und löschen darf — Team und Eltern. |
+| `konten.js` | Konten: wer wen anlegen, ändern, sperren und löschen darf — Team und Eltern. |
 | `legal-pages-ui.js` | Puppeteer-UI-Test: Impressum/Datenschutz — Admin füllt in Einstellungen, Links auf Login-Seite (pre-login) |
 | `legal-pages.js` | API-Test: Impressum/Datenschutz als admin/chef-konfigurierbare Settings + öffentlicher Endpunkt. |
 | `logo-upload.js` | Firmenlogo: Der Server legt nie die hochgeladene Datei ab, sondern ein Bild, das er selbst daraus neu schreibt. |

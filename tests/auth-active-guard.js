@@ -1,4 +1,4 @@
-// API-Test (B1): Ein bereits ausgestelltes JWT wird sofort abgelehnt (401), sobald der Nutzer ausgestellt ist —
+// API-Test (B1): Ein bereits ausgegebenes Token wird sofort abgelehnt (401), sobald das Konto gesperrt ist —
 // auch wenn das Token noch nicht abgelaufen ist. Wiedereinstellen lässt DASSELBE Token wieder greifen.
 //   node tests/auth-active-guard.js
 const { spawn } = require('child_process');
@@ -30,17 +30,17 @@ const login = (u, pw) => req('POST', '/api/auth/login', null, { username: u, pas
     ok('Setup: MA angelegt + eingeloggt', !!(ma && maTok));
 
     // 1) Token funktioniert vor dem Ausstellen
-    ok('vor Ausstellen: geschützter Endpunkt 200', (await req('GET', '/api/start', maTok)).status === 200);
+    ok('vor dem Sperren: geschützter Endpunkt 200', (await req('GET', '/api/start', maTok)).status === 200);
 
     // 2) MA ausstellen → dasselbe Token muss jetzt 401 liefern
     const deac = await req('POST', `/api/users/${ma.id}/deactivate`, admin, {});
-    ok('Ausstellen: 200', deac.status === 200, 'status=' + deac.status);
+    ok('Sperren: 200', deac.status === 200, 'status=' + deac.status);
     const after = await req('GET', '/api/start', maTok);
-    ok('nach Ausstellen: gleiches Token → 401', after.status === 401, 'status=' + after.status);
-    ok('401-Meldung nennt Ausstellung', /ausgestellt/i.test((after.body && after.body.error) || ''), JSON.stringify(after.body));
+    ok('nach dem Sperren: gleiches Token → 401', after.status === 401, 'status=' + after.status);
+    ok('401-Meldung nennt die Sperre', /gesperrt/i.test((after.body && after.body.error) || ''), JSON.stringify(after.body));
 
     // 3) Login des Ausgestellten ist ebenfalls gesperrt (bestehendes Verhalten, Gegenprobe)
-    ok('Login des Ausgestellten: 403', (await login('aguard', 'Test1234!')).status === 403);
+    ok('Login des Gesperrten: 403', (await login('aguard', 'Test1234!')).status === 403);
 
     // 4) Wieder aktivieren → das ALTE Token bleibt ungültig. Ausstellen beendet alle Anmeldungen; wer zurückkommt,
     //    meldet sich neu an. (Sonst lebte ein Token, das irgendwo liegen geblieben ist, mit dem Konto wieder auf.)

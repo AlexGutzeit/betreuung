@@ -908,7 +908,7 @@ const AUDIT_LABELS = {
   user_update: 'Konto geändert',
   user_password_reset: 'Passwort zurückgesetzt',
   user_2fa_reset: 'Zwei-Faktor zurückgesetzt (durch die Leitung)',
-  user_deactivate: 'Konto ausgestellt',
+  user_deactivate: 'Konto gesperrt',
   user_reactivate: 'Konto wieder aktiviert',
   user_delete: 'Konto endgültig gelöscht',
   datenauskunft: 'Datenauskunft heruntergeladen',

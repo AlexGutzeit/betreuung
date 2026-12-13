@@ -274,22 +274,23 @@ router.post('/:id/twofa-reset', authenticate, (req, res) => {
   res.json({ success: true });
 });
 
-// AUSSTELLEN: kein Zugang mehr, alle Daten bleiben.
+// SPERREN: kein Zugang mehr, alle Daten bleiben — für „vorübergehend nicht" (Vertretung, die erst im Sommer
+// wiederkommt; ein Zugang, der gerade nicht benutzt werden soll). Wer geht, dessen Konto wird gelöscht (unten).
 router.post('/:id/deactivate', authenticate, (req, res) => {
   const db = getDb();
   const user = ziel(db, req, res); if (!user) return;
-  if (user.id === req.user.id) return res.status(400).json({ error: 'Sich selbst kann man nicht ausstellen' });
+  if (user.id === req.user.id) return res.status(400).json({ error: 'Sich selbst kann man nicht sperren' });
   if (user.role === 'admin' && otherActiveAdmins(db, user.id) === 0) {
-    return res.status(400).json({ error: 'Der letzte Admin kann nicht ausgestellt werden — lege zuerst einen weiteren Admin an.' });
+    return res.status(400).json({ error: 'Der letzte Admin kann nicht gesperrt werden — lege zuerst einen weiteren Admin an.' });
   }
-  if (user.active === 0) return res.status(409).json({ error: 'Das Konto ist bereits ausgestellt' });
+  if (user.active === 0) return res.status(409).json({ error: 'Das Konto ist bereits gesperrt' });
   db.prepare("UPDATE users SET active = 0, deactivated_at = strftime('%Y-%m-%d %H:%M:%f', 'now'), deactivated_by = ? WHERE id = ?").run(req.user.id, user.id);
   // Sofort wirksam: Anmeldungen und Geräte-Vertrauen weg, keine Meldungen mehr, offene Notizen schließen.
   sitzungenBeenden(db, user.id);
   db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(user.id);
   // Eine offene Live-Notiz hält ihre eigene Verbindung — die endet nicht von selbst mit der Anmeldung
   try { require('../notizen-live').nutzerRauswerfen(user.id); } catch (_) {}
-  audit(req, 'user_deactivate', `Ausgestellt: ${user.username} (${ROLLEN_NAMEN[user.role]}, id=${user.id})`);
+  audit(req, 'user_deactivate', `Gesperrt: ${user.username} (${ROLLEN_NAMEN[user.role]}, id=${user.id})`);
   broadcast('familien', req.headers['x-tab-id']);
   res.json({ success: true });
 });
@@ -304,13 +305,18 @@ router.post('/:id/reactivate', authenticate, (req, res) => {
   res.json({ success: true });
 });
 
-// ENDGÜLTIG löschen — nur Admin, nur ein ausgestelltes Konto. Was geht und was bleibt: konto-loeschen.js.
+// LÖSCHEN — Leitung und Administrator, ohne Umweg über das Sperren. Was geht und was bleibt: konto-loeschen.js.
+//
+// Anders als in einer Zeiterfassung hängt an einem Konto hier nichts, was aufbewahrt werden müsste: Was über ein
+// Kind geführt wird (Anwesenheit, Stundennachweis, Abwesenheiten), gehört zum Kind und zur Familie — nicht zum
+// Zugang der Mutter. Geht ein Elternteil oder eine Vertretung, wird das Konto einfach gelöscht. Aushänge,
+// Nachrichten und Termine, die es geschrieben hat, bleiben stehen (die Nachricht mit dem Namen, der dabeistand).
 function loeschbar(db, req, res) {
-  if (req.user.role !== 'admin') { res.status(403).json({ error: 'Endgültig löschen kann nur ein Administrator.' }); return null; }
+  if (!rechte.istLeitung(req.user)) { res.status(403).json({ error: 'Konten löschen kann nur die Leitung.' }); return null; }
   const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.params.id);
   if (!user) { res.status(404).json({ error: 'Konto nicht gefunden' }); return null; }
+  if (!darfVerwalten(req.user, user)) { res.status(403).json({ error: 'Keine Berechtigung' }); return null; }
   if (user.id === req.user.id) { res.status(400).json({ error: 'Sich selbst kann man nicht löschen' }); return null; }
-  if (user.active !== 0) { res.status(400).json({ error: 'Das Konto muss zuerst ausgestellt werden, bevor es endgültig gelöscht werden kann' }); return null; }
   return user;
 }
 
@@ -323,11 +329,14 @@ router.get('/:id/loeschen-vorschau', authenticate, (req, res) => {
 router.delete('/:id', authenticate, (req, res) => {
   const db = getDb();
   const user = loeschbar(db, req, res); if (!user) return;
+  // Wer gerade angemeldet ist, fliegt sofort hinaus: Das Token gilt ohne Konto nicht mehr (sitzungPruefen),
+  // eine offene Live-Notiz hält aber ihre eigene Verbindung.
+  try { require('../notizen-live').nutzerRauswerfen(user.id); } catch (_) {}
   let weg;
   db.transaction(() => { weg = kontoLoeschen.kontoEntfernen(db, user.id); })();
   kontoLoeschen.profilbildWeg(user.id);
   try { const live = require('../notizen-live'); for (const id of weg.notizen) live.zugriffAbgleichen(id); } catch (_) {}
-  audit(req, 'user_delete', `Endgültig gelöscht: ${user.username} (${ROLLEN_NAMEN[user.role]}, id=${user.id}) · ${kontoLoeschen.beschreiben(weg.zahlen)}`);
+  audit(req, 'user_delete', `Gelöscht: ${user.username} (${ROLLEN_NAMEN[user.role]}, id=${user.id}) · ${kontoLoeschen.beschreiben(weg.zahlen)}`);
   broadcast('familien', req.headers['x-tab-id']);
   res.json({ success: true, geloescht: weg.zahlen });
 });

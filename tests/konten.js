@@ -1,4 +1,4 @@
-// Konten: wer wen anlegen, ändern, ausstellen und löschen darf — Team und Eltern.
+// Konten: wer wen anlegen, ändern, sperren und löschen darf — Team und Eltern.
 //   node tests/konten.js
 (async () => {
   const t = await require('./hilfen/app')('konten');
@@ -93,9 +93,9 @@
   t.ok('… und es ist wieder ein fremdvergebenes Passwort', r.body.passwort_aendern === true);
   t.ok('kein Passwort im Protokoll', !t.db().prepare('SELECT 1 FROM audit_logs WHERE details LIKE ? OR details LIKE ?').get('%' + PW + '%', '%Mein-Eigenes-7!%'));
 
-  t.abschnitt('Ausstellen und wieder aktivieren');
+  t.abschnitt('Sperren und Sperre aufheben');
   r = await t.req('POST', `/api/users/${leitungId}/deactivate`, t.leitung);
-  t.ok('sich selbst ausstellen → 400', r.status === 400);
+  t.ok('sich selbst sperren → 400', r.status === 400);
   t.db().prepare('INSERT INTO push_subscriptions (user_id, endpoint, p256dh, auth) VALUES (?, ?, ?, ?)').run(mama.id, 'sub://mama', 'p', 'a');
   r = await t.req('POST', `/api/users/${mama.id}/deactivate`, bea.token);
   t.ok('Betreuerin mit Recht stellt Elternkonto aus', r.status === 200);
@@ -105,13 +105,13 @@
   r = await t.req('POST', '/api/auth/login', null, { username: 'mama.sommer', password: PW });
   t.ok('neue Anmeldung abgewiesen (403)', r.status === 403);
   r = await t.req('POST', `/api/users/${mama.id}/deactivate`, t.leitung);
-  t.ok('zweimal ausstellen → 409', r.status === 409);
+  t.ok('zweimal sperren → 409', r.status === 409);
   r = await t.req('POST', `/api/users/${mama.id}/reactivate`, t.leitung);
   t.ok('wieder aktivieren', r.status === 200 && (await t.req('POST', '/api/auth/login', null, { username: 'mama.sommer', password: PW })).status === 200);
 
   t.abschnitt('Der letzte Admin');
   r = await t.req('POST', `/api/users/${root2}/deactivate`, t.admin);
-  t.ok('zweiten Admin ausstellen geht', r.status === 200);
+  t.ok('zweiten Admin sperren geht', r.status === 200);
   const adminId = t.db().prepare("SELECT id FROM users WHERE username = 'admin'").get().id;
   r = await t.req('PUT', `/api/users/${adminId}`, t.admin, { role: 'leitung' });
   t.ok('eigene Rolle ändern → 400', r.status === 400);
@@ -119,20 +119,30 @@
   const root2Token = await t.login('root2');
   await t.req('POST', `/api/users/${root2}/deactivate`, t.admin);
   r = await t.req('PUT', `/api/users/${adminId}`, root2Token, { role: 'leitung' });
-  t.ok('ein ausgestellter Admin ändert nichts mehr (401)', r.status === 401);
+  t.ok('ein gesperrter Admin ändert nichts mehr (401)', r.status === 401);
 
-  t.abschnitt('Endgültig löschen');
-  r = await t.req('DELETE', `/api/users/${mama.id}`, t.admin);
-  t.ok('aktives Konto → 400 (erst ausstellen)', r.status === 400);
-  await t.req('POST', `/api/users/${mama.id}/deactivate`, t.leitung);
-  r = await t.req('DELETE', `/api/users/${mama.id}`, t.leitung);
-  t.ok('Leitung löscht nicht endgültig → 403', r.status === 403);
+  t.abschnitt('Löschen — ohne Umweg über das Sperren');
+  // An einem Konto hängt hier nichts, was aufbewahrt werden müsste: Was über ein Kind geführt wird, gehört zur Familie.
   await t.req('POST', `/api/nachrichten/${fam2.id}`, t.leitung, { text: 'Hallo' });
   t.db().prepare('INSERT INTO nachrichten (familie_id, von_user, von_name, vom_team, text) VALUES (?, ?, ?, 0, ?)').run(fam2.id, mama.id, 'Maria Sommer', 'Antwort der Mutter');
-  r = await t.req('GET', `/api/users/${mama.id}/loeschen-vorschau`, t.admin);
-  t.ok('Vorschau: ihre Nachricht BLEIBT', r.status === 200 && r.body.bleibt.nachrichten === 1, r.body);
-  r = await t.req('DELETE', `/api/users/${mama.id}`, t.admin);
-  t.ok('Admin löscht endgültig', r.status === 200);
+  await t.req('POST', '/api/kinder', t.leitung, { familie_id: fam2.id, vorname: 'Finn', geburtsdatum: '2024-01-01' });
+  const kinderVorher = t.db().prepare('SELECT COUNT(*) AS n FROM kinder WHERE familie_id = ?').get(fam2.id).n;
+  const mamaToken = await t.login('mama.sommer');
+  r = await t.req('GET', `/api/users/${mama.id}/loeschen-vorschau`, mamaToken);
+  t.ok('Eltern sehen keine Lösch-Vorschau und löschen niemanden → 403', r.status === 403 && (await t.req('DELETE', `/api/users/${mama.id}`, mamaToken)).status === 403);
+  r = await t.req('GET', `/api/users/${mama.id}/loeschen-vorschau`, t.leitung);
+  t.ok('Vorschau für die Leitung: ihre Nachricht BLEIBT', r.status === 200 && r.body.bleibt.nachrichten === 1, r.body);
+  r = await t.req('DELETE', `/api/users/${mama.id}`, t.leitung);
+  t.ok('die Leitung löscht ein AKTIVES Elternkonto direkt', r.status === 200, r.body);
+  t.ok('… die offene Anmeldung der Mutter gilt sofort nicht mehr (401)', (await t.req('GET', '/api/start', mamaToken)).status === 401);
+  t.ok('… und anmelden kann sie sich auch nicht mehr', (await t.req('POST', '/api/auth/login', null, { username: 'mama.sommer', password: 'Test-1234!' })).status === 401);
+  t.ok('… die Kinder der Familie sind unberührt', t.db().prepare('SELECT COUNT(*) AS n FROM kinder WHERE familie_id = ?').get(fam2.id).n === kinderVorher && kinderVorher > 0);
+  r = await t.req('DELETE', `/api/users/${leitungId}`, t.leitung);
+  t.ok('sich selbst löscht man nicht → 400', r.status === 400, r.status);
+  r = await t.req('DELETE', `/api/users/${adminId}`, t.leitung);
+  t.ok('die Leitung löscht keinen Administrator → 403', r.status === 403, r.status);
+  r = await t.req('DELETE', '/api/users/987654', t.leitung);
+  t.ok('ein Konto, das es nicht gibt → 404', r.status === 404);
   r = await t.req('GET', `/api/nachrichten/${fam2.id}`, t.leitung);
   t.ok('im Faden steht ihre Nachricht weiter mit ihrem Namen', r.body.nachrichten.some(n => n.text === 'Antwort der Mutter' && n.von === 'Maria Sommer'));
   t.ok('Anhängsel sind weg', require('../reste').aufraeumen(t.db(), 'Test').length === 0);
