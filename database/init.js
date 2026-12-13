@@ -765,6 +765,9 @@ function datenbankVorbereiten(buffer) {
   neu.pragma('foreign_keys = OFF'); // bewusst, s. initDatabase
   schemaSichern(neu);
   vorgabenSichern(neu);
+  // Eine Sicherung kann Reste enthalten (älterer Stand, von Hand bearbeitet). Hier aufräumen, bevor sie
+  // eingesetzt wird — der Start tut dasselbe für den laufenden Bestand.
+  require('../reste').aufraeumen(neu, 'Zurückspielen');
   return neu;
 }
 
