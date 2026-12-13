@@ -61,7 +61,7 @@ sandbox.self.self = sandbox.self;
   const waits2 = [];
   listeners.push({ data: { json: () => { throw new Error('bad'); } }, waitUntil: (p) => waits2.push(p) });
   await Promise.all(waits2);
-  ok('kaputter Payload → generischer Titel', lastNotification && lastNotification.title === 'Arbeitsdoku');
+  ok('kaputter Payload → generischer Titel', lastNotification && lastNotification.title === 'Betreuung');
 
   // 3. notificationclick ohne offenes Fenster → openWindow(url)
   openedUrl = null; focusedClient = null;

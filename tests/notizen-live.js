@@ -246,15 +246,6 @@ async function beenden() {
     console.log('\nNeustart mitten im Tippen');
     await O.schreibe(t => t.insert(0, 'Kurz vor dem Neustart '));
     await beenden();              // SIGTERM, noch innerhalb der 1,5 s Ruhepause
-    // Solange der Server steht (kein zweiter Prozess auf der Datenbank): Wims Eintritt in die
-    // Vergangenheit legen — angelegt wird immer mit „heute", und ein Austritt vor dem Eintritt ist
-    // zu Recht unmöglich. Gebraucht für „Ausstellen" unten.
-    {
-      const SQL = await require('sql.js')();
-      const d = new SQL.Database(fs.readFileSync(DB));
-      d.run("UPDATE employment_periods SET start_date = '2020-01-01' WHERE user_id = ?", [wim.id]);
-      fs.writeFileSync(DB, Buffer.from(d.export())); d.close();
-    }
     await starten(false);
     const nachNeustart = await notiz(id);
     ok('der letzte Tastendruck vor dem Neustart ist gespeichert', /^Kurz vor dem Neustart /.test(nachNeustart.body), JSON.stringify(nachNeustart.body));

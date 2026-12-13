@@ -46,10 +46,10 @@ const create = (admin, password, username) => req('POST', '/api/users', admin, {
     ok('Login mit neuem Passwort ok', (await req('POST', '/api/auth/login', null, { username: 'gooduser', password: 'Reset123!' })).status === 200);
 
     console.log('\nAltbestand bleibt anmeldbar (Login prüft die Policy NICHT):');
-    // Seed-User 'max' hat ein zufälliges Passwort (aus dem Log) — Login muss trotzdem gehen, egal ob es die
-    // neue Policy erfüllt. Wir prüfen: falsches Passwort 401, richtiges 200 (Policy wird beim Login nie geprüft).
-    const mpw = (fs.readFileSync('/tmp/password-policy-srv.log', 'utf8').match(/max\s+->\s+(\S+)/) || [])[1];
-    ok('Seed-User max: Login mit Originalpasswort ok', (await req('POST', '/api/auth/login', null, { username: 'max', password: mpw })).status === 200);
+    // Das Erstkonto „leitung" hat ein zufälliges Passwort (aus dem Log) — Login muss gehen, egal ob es die
+    // Regeln erfüllt (beim Anmelden werden sie nie geprüft).
+    const mpw = (fs.readFileSync('/tmp/password-policy-srv.log', 'utf8').match(/leitung\s+->\s+(\S+)/) || [])[1];
+    ok('Erstkonto leitung: Login mit Originalpasswort ok', (await req('POST', '/api/auth/login', null, { username: 'leitung', password: mpw })).status === 200);
 
   } finally { srv.kill('SIGTERM'); }
   console.log(`\nPassword-Policy: ${pass} bestanden, ${fail} fehlgeschlagen` + (fails.length ? `\nFehlgeschlagen: ${fails.join(', ')}` : ''));

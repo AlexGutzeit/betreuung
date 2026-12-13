@@ -64,7 +64,7 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  ✓ ' + name
     ok('GET /key liefert VAPID-Public', key.status === 200 && key.body.key === VAPID_PUBLIC, JSON.stringify(key.body));
 
     const prefs0 = await req('GET', '/api/push/prefs', token);
-    ok('GET /prefs default alle an', prefs0.status === 200 && prefs0.body.orders === true && prefs0.body.bulletin === true, JSON.stringify(prefs0.body));
+    ok('GET /prefs default alle an', prefs0.status === 200 && prefs0.body.nachrichten === true && prefs0.body.bulletin === true, JSON.stringify(prefs0.body));
 
     const sub = await req('POST', '/api/push/subscribe', token, { subscription: { endpoint: 'https://ex.com/ep1', keys: { p256dh: 'abc', auth: 'def' } } });
     ok('POST /subscribe ok', sub.status === 200 && sub.body.success === true, JSON.stringify(sub.body));
@@ -76,7 +76,7 @@ function ok(name, cond, extra) { if (cond) { pass++; console.log('  ✓ ' + name
     ok('POST /subscribe ohne keys → 400', badSub.status === 400, JSON.stringify(badSub.body));
 
     const prefsOff = await req('PUT', '/api/push/prefs', token, { bulletin: false });
-    ok('PUT /prefs bulletin=false', prefsOff.status === 200 && prefsOff.body.bulletin === false && prefsOff.body.orders === true, JSON.stringify(prefsOff.body));
+    ok('PUT /prefs bulletin=false', prefsOff.status === 200 && prefsOff.body.bulletin === false && prefsOff.body.nachrichten === true, JSON.stringify(prefsOff.body));
 
     const prefs1 = await req('GET', '/api/push/prefs', token);
     ok('GET /prefs persistiert bulletin=false', prefs1.body.bulletin === false && prefs1.body.notes === true, JSON.stringify(prefs1.body));

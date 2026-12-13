@@ -31,45 +31,56 @@ function req(m, p, t, b) {
     const p = await browser.newPage(); await p.setViewport({ width: 900, height: 1000, deviceScaleFactor: 2 });
     await p.goto(BASE, { waitUntil: 'networkidle2' });
     await p.waitForSelector('#login-user'); await p.type('#login-user', 'admin'); await p.type('#login-pass', pw);
-    await p.click('#login-form button[type="submit"]'); await p.waitForSelector('a[href="#/planning"]');
-    await p.evaluate(() => { location.hash = '#/users'; }); await sleep(800);
-    await p.waitForSelector('#add-user-btn');
-    await p.evaluate(() => document.getElementById('add-user-btn').click());
-    await p.waitForSelector('#um-password'); await p.waitForSelector('#um-pw-reqs');
+    await p.click('#login-form button[type="submit"]'); await p.waitForSelector('a[href="#/kalender"]');
+    await p.evaluate(() => { location.hash = '#/team'; }); await sleep(800);
+    await p.waitForSelector('#team-neu');
+    await p.evaluate(() => document.getElementById('team-neu').click());
+    await p.waitForSelector('#ko-pw'); await p.waitForSelector('#ko-pw-reqs');
+    const leeren = () => p.evaluate(() => { const f = document.getElementById('ko-pw'); f.value = ''; f.dispatchEvent(new Event('input', { bubbles: true })); });
+    const stand = () => p.evaluate(() => ({
+      ok: document.querySelectorAll('#ko-pw-reqs li.ok').length,
+      bad: document.querySelectorAll('#ko-pw-reqs li.bad').length,
+      invalid: document.getElementById('ko-pw').classList.contains('pw-invalid'),
+      valid: document.getElementById('ko-pw').classList.contains('pw-valid'),
+    }));
 
     // 5 Bedingungen gelistet
-    ok('Checkliste zeigt 5 Bedingungen', await p.$$eval('#um-pw-reqs li', els => els.length) === 5);
+    ok('Checkliste zeigt 5 Bedingungen', await p.$$eval('#ko-pw-reqs li', els => els.length) === 5);
+    // Das Feld ist mit einem Vorschlag belegt — der muss die eigenen Regeln erfüllen
+    let st = await stand();
+    ok('das vorgeschlagene Startpasswort erfüllt alle 5 Bedingungen', st.ok === 5 && st.valid && (await p.$eval('#ko-pw', e => e.value)).length >= 10, JSON.stringify(st));
+    await p.evaluate(() => document.getElementById('ko-pw-neu').click());
+    st = await stand();
+    ok('… ein neuer Vorschlag ebenso', st.ok === 5 && st.valid, JSON.stringify(st));
 
     // Schwaches Passwort → nur teilweise erfüllt, Feld rot
-    await p.type('#um-password', 'Test12');  // 6 Zeichen: Länge ✗, Sonderzeichen ✗; Groß/Klein/Ziffer ✓
+    await leeren();
+    await p.type('#ko-pw', 'Test12');  // 6 Zeichen: Länge ✗, Sonderzeichen ✗; Groß/Klein/Ziffer ✓
     await sleep(150);
-    let st = await p.evaluate(() => ({
-      ok: document.querySelectorAll('#um-pw-reqs li.ok').length,
-      bad: document.querySelectorAll('#um-pw-reqs li.bad').length,
-      invalid: document.getElementById('um-password').classList.contains('pw-invalid'),
-    }));
+    st = await stand();
     ok('Mischzustand: 3 erfüllt (✓), 2 offen (✗)', st.ok === 3 && st.bad === 2, JSON.stringify(st));
     ok('Feld rot (pw-invalid) bei unvollständigem Passwort', st.invalid, JSON.stringify(st));
     // Screenshot des Mischzustands
     await (await p.$('.modal') || p).screenshot({ path: path.join(OUT, '12-pw-policy.png') });
 
-    // Anlegen mit schwachem Passwort → blockiert (kein Nutzer angelegt)
-    await p.type('#um-username', 'neuling'); await p.type('#um-name', 'Neuling');
-    await p.type('#um-password-repeat', 'Test12');
-    await p.evaluate(() => document.querySelector('#user-modal-form button[type="submit"]').click());
-    await sleep(400);
-    ok('Anlegen mit schwachem Passwort blockiert (kein Nutzer)', !(await req('GET', '/api/users', admin)).body.users.some(u => u.username === 'neuling'));
+    // Anlegen mit schwachem Passwort → blockiert (kein Konto angelegt)
+    await p.type('#ko-name', 'Neuling');
+    ok('der Benutzername folgt dem Namen', await p.$eval('#ko-user', e => e.value) === 'neuling');
+    await p.evaluate(() => document.querySelector('.modal-overlay [data-act="ok"]').click());
+    await sleep(600);
+    ok('Anlegen mit schwachem Passwort blockiert (kein Konto)', !(await req('GET', '/api/users', admin)).body.users.some(u => u.username === 'neuling'));
+    ok('… der Dialog bleibt offen und nennt den Grund', await p.evaluate(() => { const d = document.querySelector('.modal-overlay'); return !!d && /Passwort/.test(d.innerText) && !!d.querySelector('#ko-pw'); }));
 
     // Starkes Passwort → alle grün, Feld grün, Anlegen klappt
-    await p.evaluate(() => { document.getElementById('um-password').value = ''; document.getElementById('um-password-repeat').value = ''; });
-    await p.type('#um-password', 'Test1234!');
+    await leeren();
+    await p.type('#ko-pw', 'Test1234!');
     await sleep(150);
-    st = await p.evaluate(() => ({ ok: document.querySelectorAll('#um-pw-reqs li.ok').length, valid: document.getElementById('um-password').classList.contains('pw-valid') }));
+    st = await stand();
     ok('Starkes Passwort: alle 5 ✓ und Feld grün (pw-valid)', st.ok === 5 && st.valid, JSON.stringify(st));
-    await p.type('#um-password-repeat', 'Test1234!');
-    await p.evaluate(() => document.querySelector('#user-modal-form button[type="submit"]').click());
-    await sleep(600);
+    await p.evaluate(() => document.querySelector('.modal-overlay [data-act="ok"]').click());
+    await sleep(900);
     ok('Anlegen mit starkem Passwort erfolgreich', (await req('GET', '/api/users', admin)).body.users.some(u => u.username === 'neuling'));
+    ok('… danach stehen die Zugangsdaten zum Weitergeben da', await p.evaluate(() => { const d = document.querySelector('.modal-overlay .zugang-passwort'); return !!d && d.textContent === 'Test1234!'; }));
 
   } catch (e) { fail++; fails.push('EXCEPTION: ' + e.message); console.log('  ✗ EXCEPTION: ' + e.message); }
   finally { if (browser) await browser.close(); srv.kill('SIGTERM'); }

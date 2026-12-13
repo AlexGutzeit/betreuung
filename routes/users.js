@@ -126,7 +126,8 @@ router.get('/meine-daten', authenticate, (req, res) => {
     aus.zusagen = alle('SELECT t.titel, t.datum, z.antwort, z.personen, z.kommentar FROM termin_zusagen z JOIN termine t ON t.id = z.termin_id WHERE z.familie_id = ?', fid);
     aus.mitbring_eintraege = alle('SELECT t.titel, t.datum, x.text FROM termin_beitraege x JOIN termine t ON t.id = x.termin_id WHERE x.familie_id = ?', fid);
   } else {
-    aus.notizen = alle('SELECT title, body, created_at, updated_at FROM notes WHERE user_id = ?', uid);
+    // body_delta = dieselbe Notiz mit Formatierung (fett, Listen, Zeichnungen); das Binärdokument der Live-Bearbeitung bleibt draußen
+    aus.notizen = alle('SELECT title, body, body_delta, created_at, updated_at FROM notes WHERE user_id = ?', uid);
     aus.geteilte_notizen = alle('SELECT n.title, s.permission, s.created_at FROM note_shares s JOIN notes n ON n.id = s.note_id WHERE s.user_id = ?', uid);
     aus.aushaenge = alle('SELECT title, text, created_at FROM bulletin_entries WHERE created_by = ?', uid);
     aus.nachrichten = alle('SELECT familie_id, text, created_at FROM nachrichten WHERE von_user = ? AND deleted_at IS NULL ORDER BY id', uid);
@@ -256,6 +257,8 @@ router.post('/:id/reset-password', authenticate, async (req, res) => {
   const selbst = user.id === req.user.id;
   db.prepare('UPDATE users SET password_hash = ?, passwort_selbst = ? WHERE id = ?').run(hash, selbst ? 1 : 0, user.id);
   const stand = sitzungenBeenden(db, user.id);
+  // Ein fremdes Passwort setzt man zurück, wenn jemand anderes es kennen könnte — dann auch offene Notizen schließen
+  if (!selbst) { try { require('../notizen-live').nutzerRauswerfen(user.id); } catch (_) {} }
   audit(req, 'user_password_reset', `Passwort zurückgesetzt für: ${user.username} (id=${user.id}) · alle Anmeldungen beendet`);
   res.json({ success: true, ...(selbst ? { token: tokenNachWiderruf(db, req, res, stand) } : {}) });
 });
@@ -283,7 +286,8 @@ router.post('/:id/deactivate', authenticate, (req, res) => {
   // Sofort wirksam: Anmeldungen und Geräte-Vertrauen weg, keine Meldungen mehr, offene Notizen schließen.
   sitzungenBeenden(db, user.id);
   db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').run(user.id);
-  try { require('../notizen-live').alleAbgleichen(); } catch (_) {}
+  // Eine offene Live-Notiz hält ihre eigene Verbindung — die endet nicht von selbst mit der Anmeldung
+  try { require('../notizen-live').nutzerRauswerfen(user.id); } catch (_) {}
   audit(req, 'user_deactivate', `Ausgestellt: ${user.username} (${ROLLEN_NAMEN[user.role]}, id=${user.id})`);
   broadcast('familien', req.headers['x-tab-id']);
   res.json({ success: true });

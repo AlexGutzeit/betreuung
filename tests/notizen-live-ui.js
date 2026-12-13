@@ -456,7 +456,7 @@ async function cursorSichtbar(p, farbe) {
     await T.evaluate(() => window.scrollTo(0, 0));
     await T.tap('#fab-new');
     await T.waitForSelector('#nf-title');
-    ok('Formular für neue Notiz: Titel und Projekt, kein Textfeld', await T.evaluate(() => !document.getElementById('nf-body') && !!document.getElementById('nf-project')));
+    ok('Formular für neue Notiz: nur der Titel, kein Textfeld', await T.evaluate(() => !document.getElementById('nf-body') && !!document.getElementById('nf-title')));
     await T.type('#nf-title', 'Baustelle Halle 2');
     await T.tap('#note-form button[type="submit"]');
     await T.waitForSelector('.notiz-editor .ql-editor'); await bereit(T);

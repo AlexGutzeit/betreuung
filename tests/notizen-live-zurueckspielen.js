@@ -44,14 +44,14 @@ function req(port, m, p, t, b) {
     await initDatabase();
     const db = getDb();
     db.prepare('UPDATE users SET password_hash = ?').run(bcrypt.hashSync('pw123456', 10));
-    const max = db.prepare("SELECT id FROM users WHERE username = 'max'").get();
+    const max = db.prepare("SELECT id FROM users WHERE username = 'leitung'").get();
     const app = express();
     app.use(express.json()); app.use(require('../middleware/body-standard'));
     app.use('/api/auth', require('../routes/auth'));
     app.use('/api/notes', require('../routes/notes'));
     server = app.listen(0); await new Promise(r => server.once('listening', r));
     const port = server.address().port;
-    const token = (await req(port, 'POST', '/api/auth/login', null, { username: 'max', password: 'pw123456' })).body.token;
+    const token = (await req(port, 'POST', '/api/auth/login', null, { username: 'leitung', password: 'pw123456' })).body.token;
     const note = (await req(port, 'POST', '/api/notes', token, { title: 'Lager', body: 'Stand der Sicherung' })).body.note;
 
     // „Sicherung" = dieser Stand der Datenbank

@@ -139,26 +139,28 @@ const kanalOffen = (page) => page.evaluate(() => !!S.sse && S.sse.readyState ===
     ok('… kommt weiterhin durch', (await kommtDurch(zweiterTab)) === 200, 'derselbe Rechner darf nicht ausgesperrt sein');
     ok('… und zeigt keine Anmeldemaske', !(await zweiterTab.$('#login-user')));
 
-    console.log('\n── Der Admin setzt im Mitarbeiter-Dialog sein EIGENES Passwort ──');
+    console.log('\n── Der Admin vergibt auf der Team-Seite für sein EIGENES Konto ein neues Passwort ──');
     const adminKontext = await browser.createBrowserContext();
     const admin = await seite(adminKontext, 1000);
     await anmelden(admin, 'admin', pw('admin'));
     const adminVorher = await tokenIn(admin);
     const adminId = await admin.evaluate(() => S.user.id);
-    await admin.evaluate(() => { location.hash = '#/users'; });
-    await admin.waitForSelector(`.edit-user[data-id="${adminId}"]`); await sleep(600);
-    await admin.evaluate((id) => document.querySelector(`.edit-user[data-id="${id}"]`).click(), adminId);
-    await admin.waitForSelector('#um-reset-pw-btn'); await sleep(500);
-    await admin.evaluate(() => document.getElementById('um-reset-pw-btn').click());
-    await sleep(300);
-    const dialogHinweis = await admin.$eval('#um-reset-pw-form', el => el.innerText);
-    ok('der Dialog sagt vorher, was passiert', /Beendet alle Anmeldungen/.test(dialogHinweis), dialogHinweis.slice(-160));
-    await admin.type('#um-pw-new', 'AdminNeu2026!');
-    await admin.type('#um-pw-repeat', 'AdminNeu2026!');
-    await admin.evaluate(() => document.getElementById('um-pw-save').click());
-    await sleep(1500);
-    ok('das Passwort ist gesetzt',
-      (await req('POST', '/api/auth/login', null, { username: 'admin', password: 'AdminNeu2026!' })).status === 200);
+    await admin.evaluate(() => { location.hash = '#/team'; });
+    await admin.waitForSelector(`[data-konto="${adminId}"]`); await sleep(600);
+    await admin.evaluate((id) => document.querySelector(`[data-konto="${id}"]`).click(), adminId);
+    await admin.waitForSelector('.modal-overlay [data-val="passwort"]'); await sleep(300);
+    await admin.evaluate(() => document.querySelector('.modal-overlay [data-val="passwort"]').click());
+    await admin.waitForFunction(() => /neues Passwort vergeben\?/.test((document.querySelector('.modal-overlay') || {}).innerText || ''));
+    const dialogHinweis = await admin.$eval('.modal-overlay', el => el.innerText);
+    ok('die Rückfrage sagt vorher, was passiert', /anderen Geräte werden abgemeldet/.test(dialogHinweis) && /hier bleibst du angemeldet/.test(dialogHinweis), dialogHinweis.slice(-200));
+    await admin.evaluate(() => document.querySelector('.modal-overlay [data-act="ok"]').click());
+    await admin.waitForSelector('.modal-overlay .zugang-passwort');
+    const neuesPw = await admin.$eval('.modal-overlay .zugang-passwort', el => el.textContent);
+    await sleep(800);
+    ok('das Passwort ist gesetzt — es ist das, was der Dialog anzeigt',
+      (await req('POST', '/api/auth/login', null, { username: 'admin', password: neuesPw })).status === 200);
+    await admin.evaluate(() => document.querySelector('.modal-overlay [data-act="cancel"]').click());
+    await sleep(400);
     const adminNachher = await tokenIn(admin);
     ok('der Admin hat ein FRISCHES Token', !!adminNachher.speicher && adminNachher.speicher !== adminVorher.speicher);
     ok('… im laufenden Betrieb dasselbe', adminNachher.laufend === adminNachher.speicher);

@@ -111,8 +111,14 @@ async function kontoAktionen(u, opts = {}) {
     if (wahl === 'aendern') return await kontoFormular(u, opts);
     if (wahl === 'passwort') {
       const pw = passwortVorschlag();
-      if (!(await confirmModal(`Für ${u.name} ein neues Passwort vergeben?\n\nDas bisherige gilt dann nicht mehr, und ${u.name} wird auf allen Geräten abgemeldet.`, { okLabel: 'Neues Passwort', danger: false }))) return false;
-      await api('POST', `/api/users/${u.id}/reset-password`, { password: pw });
+      const frage = selbst
+        ? 'Für dich selbst ein neues Passwort vergeben?\n\nDas bisherige gilt dann nicht mehr. Deine anderen Geräte werden abgemeldet — hier bleibst du angemeldet.'
+        : `Für ${u.name} ein neues Passwort vergeben?\n\nDas bisherige gilt dann nicht mehr, und ${u.name} wird auf allen Geräten abgemeldet.`;
+      if (!(await confirmModal(frage, { okLabel: 'Neues Passwort', danger: false }))) return false;
+      const r = await api('POST', `/api/users/${u.id}/reset-password`, { password: pw });
+      // Beim EIGENEN Konto beendet der Server alle Anmeldungen und legt für dieses Gerät ein frisches Token bei.
+      // Ohne es zu übernehmen, flöge man mit dem eigenen Klick aus der App.
+      if (r && r.token) { S.token = r.token; try { localStorage.setItem('token', r.token); } catch (_) {} }
       await zugangsdatenZeigen(u.name, u.username, pw, 'Neues Passwort');
       return true;
     }
