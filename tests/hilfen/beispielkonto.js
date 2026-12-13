@@ -6,6 +6,9 @@
 // Betreuerin ohne Einzelrechte, mit zufälligem Passwort.
 //
 //   log += await require('./hilfen/beispielkonto')(PORT, log);
+//   log += await require('./hilfen/beispielkonto')(PORT, log, { username: 'mama', name: 'Maria Muster', role: 'eltern', familie: 'Familie Muster' });
+//
+// Mit `familie` wird vorher diese Familie angelegt — ein Elternkonto gibt es nur mit einer.
 //
 // `log` ist das mitgelesene Server-Protokoll (darin steht das Passwort des Administrators). Zurück kommt eine
 // Zeile im selben Format, in dem der Server seine Erstkonten nennt — so findet der Test das Passwort von „max"
@@ -30,8 +33,15 @@ module.exports = async function beispielkonto(port, log, opts = {}) {
   const an = await req(port, 'POST', '/api/auth/login', null, { username: 'admin', password: adminPw });
   if (!an.body || !an.body.token) throw new Error('beispielkonto: Anmeldung als admin gescheitert (' + an.status + ')');
   const username = opts.username || 'max';
+  let felder = opts.felder || {};
+  if (opts.familie) {
+    const f = await req(port, 'POST', '/api/familien', an.body.token, { name: opts.familie });
+    const fid = f.body && (f.body.familie || f.body).id;
+    if (!fid) throw new Error('beispielkonto: Familie nicht angelegt (' + f.status + ')');
+    felder = { ...felder, familie_id: fid };
+  }
   const passwort = 'Mx-' + crypto.randomBytes(9).toString('base64url') + '-7a';
-  const neu = await req(port, 'POST', '/api/users', an.body.token, { username, name: opts.name || 'Max Mustermann', role: opts.role || 'betreuer', password: passwort, ...(opts.felder || {}) });
+  const neu = await req(port, 'POST', '/api/users', an.body.token, { username, name: opts.name || 'Max Mustermann', role: opts.role || 'betreuer', password: passwort, ...felder });
   if (neu.status !== 201) throw new Error('beispielkonto: Konto nicht angelegt (' + neu.status + ' ' + JSON.stringify(neu.body) + ')');
   return `\n  ${username.padEnd(12)} -> ${passwort}\n`;
 };

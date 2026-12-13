@@ -73,7 +73,7 @@ const hatIPv6 = Object.values(os.networkInterfaces()).flat().some(a => a && a.ad
       r = await req('::1', PORT_VORGABE, 'GET', '/health');
       ok('über IPv6 (::1) NICHT erreichbar', r.status === 0 && r.grund === 'ECONNREFUSED', `${r.status} ${r.grund || ''}`);
     } else ok('IPv6 auf diesem Rechner vorhanden (sonst bleibt die IPv6-Probe ungeprüft)', false, 'kein ::1');
-    ok('Startzeile wie bisher', /Arbeitsdoku-Server läuft auf http:\/\/localhost:3401/.test(srv.ausgabe()), srv.ausgabe().slice(-200));
+    ok('Startzeile wie bisher', /Betreuung-Server läuft auf http:\/\/localhost:3401/.test(srv.ausgabe()), srv.ausgabe().slice(-200));
     ok('… dazu der Hinweis, dass er nur von diesem Rechner erreichbar ist', /Erreichbar nur von diesem Rechner \(127\.0\.0\.1\)/.test(srv.ausgabe()), srv.ausgabe().slice(-200));
     ok('… samt dem Weg heraus (LISTEN_HOST=0.0.0.0)', /LISTEN_HOST=0\.0\.0\.0/.test(srv.ausgabe()));
 

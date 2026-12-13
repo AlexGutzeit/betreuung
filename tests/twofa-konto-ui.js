@@ -61,6 +61,7 @@ async function scharfSchalten(adminToken, werte) {
     for (let i = 0; i < 120; i++) { try { if ((await req('GET', '/health')).status === 200) break; } catch (_) {} await sleep(200); }
     let log = ''; for (let i = 0; i < 120; i++) { log = fs.readFileSync('/tmp/twofa-konto-ui-srv.log', 'utf8'); if (/admin\s+->\s+\S+/.test(log)) break; await sleep(200); }
     log += await require('./hilfen/beispielkonto')(PORT, log);
+    log += await require('./hilfen/beispielkonto')(PORT, log, { username: 'mama', name: 'Maria Muster', role: 'eltern', familie: 'Familie Muster' });
     const pw = n => (log.match(new RegExp(n + '\\s+->\\s+(\\S+)')) || [])[1];
 
     browser = await puppeteer.launch({ executablePath: CHROME, headless: 'shell', args: ['--no-sandbox', '--disable-setuid-sandbox'] });
@@ -95,7 +96,7 @@ async function scharfSchalten(adminToken, werte) {
     };
 
     console.log('── Menüpunkt „Mein Konto" gibt es für JEDE Rolle ──');
-    for (const [rolle, name] of [['max', 'Mitarbeiter'], ['buchhalter', 'Buchhalter'], ['leitung', 'Chef']]) {
+    for (const [rolle, name] of [['max', 'Betreuer/in'], ['mama', 'Eltern'], ['leitung', 'Leitung']]) {
       const page = await seiteMachen();
       await anmelden(page, rolle, pw(rolle));
       const da = await page.$('a[href="#/konto"]');
@@ -181,7 +182,7 @@ async function scharfSchalten(adminToken, werte) {
 
     console.log('\n── Anmelden mit Code ──');
     const adminToken = (await req('POST', '/api/auth/login', null, { username: 'admin', password: pw('admin') })).body.token;
-    await scharfSchalten(adminToken, { twofa_mitarbeiter: 'immer' });
+    await scharfSchalten(adminToken, { twofa_betreuer: 'immer' });
     await frischesFenster();
     page = await seiteMachen();
     await anmelden(page, 'max', 'Frisch2026!');
@@ -197,12 +198,12 @@ async function scharfSchalten(adminToken, werte) {
     await sleep(2500);
     ok('richtiger Code → man ist drin',
       await page.evaluate(() => !!localStorage.getItem('token')));
-    ok('… und landet auf der Willkommensseite',
-      /#\/welcome/.test(await page.evaluate(() => location.hash)), await page.evaluate(() => location.hash));
+    ok('… und landet auf der Startseite',
+      /#\/start/.test(await page.evaluate(() => location.hash)), await page.evaluate(() => location.hash));
     await page.close();
 
     console.log('\n── Einrichtungs-Zwang: der Chef kommt nur noch auf „Mein Konto" ──');
-    await scharfSchalten(adminToken, { twofa_chef: 'woechentlich' });
+    await scharfSchalten(adminToken, { twofa_leitung: 'woechentlich' });
     page = await seiteMachen();
     await anmelden(page, 'leitung', pw('leitung'));
     await sleep(1200);
@@ -253,14 +254,14 @@ async function scharfSchalten(adminToken, werte) {
     await anmelden(page, 'admin', pw('admin'));
     await page.goto(BASIS + '/#/settings', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#twofa-form'); await sleep(600);
-    for (const rolle of ['admin', 'leitung', 'buchhalter', 'betreuer']) {
+    for (const rolle of ['admin', 'leitung', 'betreuer', 'eltern']) {
       ok(`Auswahlfeld für ${rolle} ist da`, !!(await page.$('#s-twofa-' + rolle)));
     }
-    const optionen = await page.$$eval('#s-twofa-chef option', els => els.map(e => e.value));
+    const optionen = await page.$$eval('#s-twofa-leitung option', els => els.map(e => e.value));
     ok('… mit allen sechs Möglichkeiten',
       ['aus', 'immer', 'geraet', 'taeglich', 'woechentlich', 'monatlich'].every(m => optionen.includes(m)), optionen.join(','));
     ok('… und die gespeicherten Werte stehen drin',
-      (await page.$eval('#s-twofa-mitarbeiter', el => el.value)) === 'immer');
+      (await page.$eval('#s-twofa-betreuer', el => el.value)) === 'immer');
     ok('ein Warnhinweis erklärt die Folgen',
       /kommt vorher nicht weiter/i.test(await page.$eval('#twofa-form', el => el.parentElement.innerText)));
     ok('… und sagt, dass die Stufe nur das Minimum ist (strenger geht auf „Mein Konto")',
@@ -271,7 +272,7 @@ async function scharfSchalten(adminToken, werte) {
 
     console.log('\n── … und beim Chef ist das Admin-Feld gesperrt ──');
     // Chef braucht dafuer erst seinen Authenticator (sonst greift der Zwang).
-    await req('PUT', '/api/settings', adminToken, { twofa_chef: 'aus' });
+    await req('PUT', '/api/settings', adminToken, { twofa_leitung: 'aus' });
     page = await seiteMachen();
     await anmelden(page, 'leitung', pw('leitung'));
     await page.goto(BASIS + '/#/settings', { waitUntil: 'domcontentloaded' });
@@ -279,12 +280,12 @@ async function scharfSchalten(adminToken, werte) {
     ok('das Admin-Feld ist für den Chef gesperrt',
       await page.$eval('#s-twofa-admin', el => el.disabled));
     ok('… die anderen darf er bedienen',
-      !(await page.$eval('#s-twofa-mitarbeiter', el => el.disabled)));
+      !(await page.$eval('#s-twofa-betreuer', el => el.disabled)) && !(await page.$eval('#s-twofa-eltern', el => el.disabled)));
     await page.close();
 
-    console.log('\n── Der Schlüssel überlebt das Abschalten (Buchhalter, Rolle „aus") ──');
+    console.log('\n── Der Schlüssel überlebt das Abschalten (Elternkonto, Rolle „aus") ──');
     page = await seiteMachen();
-    await anmelden(page, 'buchhalter', pw('buchhalter'));
+    await anmelden(page, 'mama', pw('mama'));
     await page.goto(BASIS + '/#/konto', { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('#zfa-start'); await sleep(600);
     await klick(page, '#zfa-start');
@@ -350,7 +351,7 @@ async function scharfSchalten(adminToken, werte) {
     await page.waitForSelector('#konto-stammdaten'); await sleep(2500);
     const karten = await page.evaluate(() => ({
       avatar: !!document.querySelector('#konto-avatar h3'),
-      geburtstag: !!document.querySelector('#konto-geburtstag h3'),
+      kontakt: !!document.querySelector('#konto-kontakt h3'),
       passwort: !!document.querySelector('#konto-passwort h3'),
       zweiFaktor: !!document.querySelector('#konto-2fa h3'),
       benachrichtigungen: !!document.querySelector('#push-card h3'),
@@ -370,7 +371,7 @@ async function scharfSchalten(adminToken, werte) {
     // Zuerst die Pflicht herausnehmen: Weiter oben wurde die Mitarbeiter-Rolle scharf geschaltet,
     // und solange sie das ist, GEWINNT sie — der eigene Wunsch waere hier gar nicht einstellbar.
     // (Genau daran ist dieser Abschnitt beim ersten Versuch gescheitert.) Abschalten geht ohne Code.
-    await req('PUT', '/api/settings', adminToken, { twofa_mitarbeiter: 'aus' });
+    await req('PUT', '/api/settings', adminToken, { twofa_betreuer: 'aus' });
     const uNutzer = 'kartenprobe';
     await req('POST', '/api/users', adminToken,
       { username: uNutzer, password: 'Test1234!', name: 'Karten Probe', role: 'betreuer' });
@@ -417,7 +418,7 @@ async function scharfSchalten(adminToken, werte) {
 
     // Alex, 03.10.2026: Die Vorgabe der Rolle ist das MINIMUM. Schreibt die Verwaltung „monatlich" vor, bleibt
     // sein strengeres „wöchentlich" — und die Auswahl bietet nur noch Gleiches oder Strengeres an.
-    await scharfSchalten(adminToken, { twofa_mitarbeiter: 'monatlich' });
+    await scharfSchalten(adminToken, { twofa_betreuer: 'monatlich' });
     await kp.reload({ waitUntil: 'domcontentloaded' });
     await kp.waitForSelector('#konto-2fa'); await sleep(2600);
     const vTxt = (await kp.$eval('#konto-2fa', el => el.innerText)).replace(/\s+/g, ' ');
@@ -428,7 +429,7 @@ async function scharfSchalten(adminToken, werte) {
       JSON.stringify(stufenAuswahl) === '["immer","taeglich","woechentlich*","monatlich"]', JSON.stringify(stufenAuswahl));
     ok('… mit dem Hinweis „mindestens monatlich — strenger geht, milder nicht"',
       /mindestens monatlich vor — strenger kannst du es jederzeit einstellen, milder nicht/.test(vTxt), vTxt.slice(0, 400));
-    await req('PUT', '/api/settings', adminToken, { twofa_mitarbeiter: 'aus' });
+    await req('PUT', '/api/settings', adminToken, { twofa_betreuer: 'aus' });
     await kp.close();
 
     console.log('\n── Zwei Wege nach „Mein Konto" (Alex, 23.08.2026) ──');
@@ -467,20 +468,23 @@ async function scharfSchalten(adminToken, werte) {
     await page.setViewport({ width: 900, height: 950 });
     await page.goto(BASIS + '/#/konto', { waitUntil: 'domcontentloaded' }); await sleep(1800);
 
-    ok('das eigene Geburtsdatum steht dort',
-      /hinterlegt|kein Geburtsdatum/.test(await page.$eval('#konto-geburtstag', el => el.innerText)));
-    ok('die Stammdaten zeigen die Soll-Stunden',
-      /Soll-Stunden/.test(await page.$eval('#konto-stammdaten', el => el.innerText)));
+    ok('die Karte „Kontaktliste" erklärt, wer Telefon und E-Mail sieht',
+      /Kontaktliste/.test(await page.$eval('#konto-kontakt', el => el.innerText)) && /Eltern/.test(await page.$eval('#konto-kontakt', el => el.innerText)));
+    ok('die Stammdaten zeigen Benutzername und Rolle — und wer sie ändern kann',
+      /Benutzername/.test(await page.$eval('#konto-stammdaten', el => el.innerText)) && /Rolle/.test(await page.$eval('#konto-stammdaten', el => el.innerText))
+        && /ändern kann es nur sie/.test(await page.$eval('#konto-stammdaten', el => el.innerText)));
     ok('„Auf allen Geräten abmelden" ist da', !!(await page.$('#alle-abmelden')));
     ok('„Meine Daten herunterladen" ist da', !!(await page.$('#daten-auskunft')));
 
-    console.log('\n── Der Menüpunkt „Benachrichtigungen" ist verschwunden … ──');
-    ok('… aus dem Menü', !(await page.$('a[href="#/notifications"]')));
-    ok('… aber die alte Adresse führt nach „Mein Konto" (Lesezeichen bleiben heil)',
+    console.log('\n── Benachrichtigungen haben keinen eigenen Menüpunkt — sie stehen in „Mein Konto" ──');
+    ok('kein Menüpunkt „Benachrichtigungen"', !(await page.$('a[href="#/notifications"]')));
+    ok('die Karte mit den Schaltern steht auf der Konto-Seite', !!(await page.$('#push-card')));
+    ok('eine Adresse, die es nicht gibt, zeigt die Startseite statt einer leeren Seite',
       await page.evaluate(async () => {
         location.hash = '#/notifications';
-        await new Promise(r => setTimeout(r, 1200));
-        return location.hash === '#/konto';
+        await new Promise(r => setTimeout(r, 1500));
+        const main = document.querySelector('.main');
+        return !!main && !main.querySelector('.loading') && /Termine/.test(main.innerText);
       }));
     await page.close();
 

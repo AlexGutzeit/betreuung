@@ -53,12 +53,12 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
     const chef = (await req('POST', '/api/auth/login', null, { username: 'leitung', password: pw('leitung') })).body.token;
 
     console.log('── Ohne eigenen Authenticator geht Scharfschalten NICHT ──');
-    let r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'geraet' });
+    let r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'geraet' });
     ok('abgelehnt', r.status === 400, `${r.status} ${r.text.slice(0, 80)}`);
     ok('… mit eigener Kennung, damit die Oberfläche reagieren kann',
       r.body && r.body.code === 'ZWEI_FAKTOR_SELBST_NOETIG', JSON.stringify(r.body));
     ok('… und die Einstellung steht unverändert auf „aus"',
-      ((await stand(admin)).twofa_mitarbeiter || 'aus') === 'aus');
+      ((await stand(admin)).twofa_betreuer || 'aus') === 'aus');
 
     console.log('\n── Authenticator einrichten und bestätigen ──');
     const setup = (await req('POST', '/api/auth/2fa/setup', admin, {})).body;
@@ -66,7 +66,7 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
     ok('… aber noch NICHT aktiv (erst der Code macht ihn gültig)',
       (await req('GET', '/api/auth/2fa/status', admin)).body.zwei_faktor.eingerichtet === false);
     // Zwischendurch: auch jetzt darf man noch nicht scharf schalten.
-    r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'geraet' });
+    r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'geraet' });
     ok('mit bloss BEGONNENER Einrichtung immer noch nicht', r.body && r.body.code === 'ZWEI_FAKTOR_SELBST_NOETIG',
       JSON.stringify(r.body));
     ok('Bestätigung mit gültigem Code klappt',
@@ -75,17 +75,17 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
       (await req('GET', '/api/auth/2fa/status', admin)).body.zwei_faktor.eingerichtet === true);
 
     console.log('\n── Scharfschalten ohne Code ──');
-    r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'geraet' });
+    r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'geraet' });
     ok('abgelehnt', r.status === 400 && r.body.code === 'ZWEI_FAKTOR_CODE_NOETIG', JSON.stringify(r.body));
-    ok('… Einstellung unverändert', ((await stand(admin)).twofa_mitarbeiter || 'aus') === 'aus');
+    ok('… Einstellung unverändert', ((await stand(admin)).twofa_betreuer || 'aus') === 'aus');
 
     console.log('\n── Scharfschalten mit FALSCHEM Code ──');
-    r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'geraet', twofa_code: '000000' });
+    r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'geraet', twofa_code: '000000' });
     ok('abgelehnt', r.status === 400 && r.body.code === 'ZWEI_FAKTOR_CODE_FALSCH', JSON.stringify(r.body));
-    ok('… Einstellung unverändert', ((await stand(admin)).twofa_mitarbeiter || 'aus') === 'aus');
+    ok('… Einstellung unverändert', ((await stand(admin)).twofa_betreuer || 'aus') === 'aus');
     // Ein Code, der zwar gültig gerechnet ist, aber zu einem FREMDEN Schlüssel gehört.
     const fremd = totp.geheimnisErzeugen();
-    r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'geraet', twofa_code: totp.code(fremd) });
+    r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'geraet', twofa_code: totp.code(fremd) });
     ok('ein Code aus einer fremden App nützt nichts', r.status === 400, `${r.status} ${r.text.slice(0, 70)}`);
 
     console.log('\n── Scharfschalten mit gültigem Code ──');
@@ -93,29 +93,29 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
     // einer aus dem naechsten. Das ist keine Testkruecke, sondern derselbe Fall wie im Alltag:
     // Wer binnen 30 Sekunden zweimal einen Code braucht, muss auf den naechsten warten.
     const gueltig = naechsterCode(setup.geheim);
-    r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'geraet', twofa_code: gueltig });
+    r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'geraet', twofa_code: gueltig });
     ok('klappt', r.status === 200, `${r.status} ${r.text.slice(0, 90)}`);
-    ok('… und die Pflicht steht', (await stand(admin)).twofa_mitarbeiter === 'geraet');
+    ok('… und die Pflicht steht', (await stand(admin)).twofa_betreuer === 'geraet');
     ok('der Code landet NICHT als Einstellung in der Datenbank',
       (await stand(admin)).twofa_code === undefined, JSON.stringify(Object.keys(await stand(admin)).filter(k => /code/.test(k))));
 
     console.log('\n── Derselbe Code ein zweites Mal ──');
-    r = await req('PUT', '/api/settings', admin, { twofa_chef: 'taeglich', twofa_code: gueltig });
+    r = await req('PUT', '/api/settings', admin, { twofa_leitung: 'taeglich', twofa_code: gueltig });
     ok('wird abgewiesen (Wiederverwendung)', r.status === 400 && r.body.code === 'ZWEI_FAKTOR_CODE_VERBRAUCHT',
       JSON.stringify(r.body));
 
     console.log('\n── Ein Chef ohne eigenen Authenticator ──');
-    r = await req('PUT', '/api/settings', chef, { twofa_buchhalter: 'woechentlich' });
+    r = await req('PUT', '/api/settings', chef, { twofa_eltern: 'woechentlich' });
     ok('kann nicht scharf schalten', r.status === 400 && r.body.code === 'ZWEI_FAKTOR_SELBST_NOETIG', JSON.stringify(r.body));
-    ok('… darf aber weiterhin abschalten', (await req('PUT', '/api/settings', chef, { twofa_buchhalter: 'aus' })).status === 200);
+    ok('… darf aber weiterhin abschalten', (await req('PUT', '/api/settings', chef, { twofa_eltern: 'aus' })).status === 200);
     ok('… und andere Einstellungen ganz normal speichern',
       (await req('PUT', '/api/settings', chef, { company_name: 'SenTec Elektro' })).status === 200);
     ok('… die auch ankommen', (await stand(chef)).company_name === 'SenTec Elektro');
 
     console.log('\n── Lösen bleibt frei — sonst baut man eine Falle ──');
-    r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'aus' });
+    r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'aus' });
     ok('Abschalten OHNE Code klappt', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
-    ok('… und wirkt', ((await stand(admin)).twofa_mitarbeiter || 'aus') === 'aus');
+    ok('… und wirkt', ((await stand(admin)).twofa_betreuer || 'aus') === 'aus');
     // Wechsel zwischen zwei Pflicht-Stufen: kein neues Aussperr-Risiko, also ohne Code.
     // Erneut scharf schalten — diesmal durch den CHEF mit seinem eigenen Code. Das umgeht nicht
     // nur den verbrauchten Zeitschritt des Admins, sondern prueft zugleich, dass auch ein
@@ -124,11 +124,11 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
     await req('POST', '/api/auth/2fa/verify', chef, { code: totp.code(chefSetup.geheim) });
     ok('der Chef hat jetzt selbst einen Authenticator',
       (await req('GET', '/api/auth/2fa/status', chef)).body.zwei_faktor.eingerichtet === true);
-    r = await req('PUT', '/api/settings', chef, { twofa_mitarbeiter: 'geraet', twofa_code: naechsterCode(chefSetup.geheim) });
+    r = await req('PUT', '/api/settings', chef, { twofa_betreuer: 'geraet', twofa_code: naechsterCode(chefSetup.geheim) });
     ok('der Chef schaltet mit seinem eigenen Code scharf', r.status === 200, `${r.status} ${r.text.slice(0, 90)}`);
-    r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'taeglich' });
+    r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'taeglich' });
     ok('Wechsel geraet → taeglich ohne Code', r.status === 200, `${r.status} ${r.text.slice(0, 80)}`);
-    ok('… und wirkt', (await stand(admin)).twofa_mitarbeiter === 'taeglich');
+    ok('… und wirkt', (await stand(admin)).twofa_betreuer === 'taeglich');
 
     console.log('\n── Und derselbe Riegel in der Oberfläche ──');
     // Der Server allein genuegt fuer die Sicherheit — aber wenn die Oberflaeche den Code nicht
@@ -146,7 +146,7 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
     const jetzt = Date.now();
     ok('zweiter Admin bestätigt seinen Authenticator (Fenster jetzt-1)',
       (await req('POST', '/api/auth/2fa/verify', a2, { code: totp.code(a2Setup.geheim, jetzt - 30000) })).status === 200);
-    await req('PUT', '/api/settings', admin, { twofa_buchhalter: 'aus' });   // sauberer Ausgangspunkt
+    await req('PUT', '/api/settings', admin, { twofa_eltern: 'aus' });   // sauberer Ausgangspunkt
 
     const browser = await puppeteer.launch({ executablePath: CHROME, headless: 'shell', args: ['--no-sandbox', '--disable-setuid-sandbox'] });
     try {
@@ -181,8 +181,8 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
       ok('… und danach ist er drin', !(await page.$('#login-user')) && !(await page.$('#login-code')));
 
       await page.goto(`http://localhost:${PORT}/#/settings`, { waitUntil: 'domcontentloaded' });
-      await page.waitForSelector('#s-twofa-buchhalter'); await sleep(1800);
-      await page.select('#s-twofa-buchhalter', 'woechentlich');
+      await page.waitForSelector('#s-twofa-eltern'); await sleep(1800);
+      await page.select('#s-twofa-eltern', 'woechentlich');
       await page.evaluate(() => document.getElementById('twofa-form').requestSubmit());
       await sleep(900);
       ok('es kommt eine Rückfrage, bevor etwas passiert', !!(await page.$('.dialog-modal [data-act="ok"]')));
@@ -196,14 +196,14 @@ const naechsterCode = (geheim) => totp.code(geheim, Date.now() + 30000);
       await sleep(2400);
       const gesendet = await page.evaluate(() => window.__put);
       ok('der Code geht mit', !!(gesendet && /^\d{6}$/.test(String(gesendet.twofa_code || ''))), JSON.stringify(gesendet));
-      ok('… und die Pflicht steht danach', (await stand(admin)).twofa_buchhalter === 'woechentlich',
-        String((await stand(admin)).twofa_buchhalter));
+      ok('… und die Pflicht steht danach', (await stand(admin)).twofa_eltern === 'woechentlich',
+        String((await stand(admin)).twofa_eltern));
     } finally { await browser.close(); }
 
     console.log('\n── Im Protokoll ──');
     const eintraege = JSON.stringify((await req('GET', '/api/audit?limit=200', admin)).body);
     ok('falscher Code beim Scharfschalten protokolliert', /twofa_scharf_code_falsch/.test(eintraege));
-    ok('die Änderung selbst ebenfalls', /twofa_mitarbeiter/.test(eintraege));
+    ok('die Änderung selbst ebenfalls', /twofa_betreuer/.test(eintraege));
 
   } finally {
     srv.kill('SIGTERM'); await sleep(800);

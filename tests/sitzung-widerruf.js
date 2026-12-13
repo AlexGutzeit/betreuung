@@ -256,7 +256,7 @@ const FRIST_MS = PULS_MS * 5;
     chefToken = (await anmelden('leitung', chefPw)).body.token;
     const chefVorher = await kanal(chefToken);
     ok('vorher: der Chef hat einen Kanal', chefVorher.status === 200, String(chefVorher.status));
-    const pflicht = await req('PUT', '/api/settings', sTok, { twofa_chef: 'woechentlich', twofa_code: totp.code(sGeheim, Date.now() + 30000) });
+    const pflicht = await req('PUT', '/api/settings', sTok, { twofa_leitung: 'woechentlich', twofa_code: totp.code(sGeheim, Date.now() + 30000) });
     ok('Zwei-Faktor für Chefs zur Pflicht gemacht', pflicht.status === 200, `${pflicht.status} ${pflicht.text.slice(0, 80)}`);
     const gesperrt = await req('GET', '/api/start', chefToken);
     ok('Voraussetzung: die API verlangt vom Chef jetzt die Einrichtung',

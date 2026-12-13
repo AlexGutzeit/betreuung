@@ -11,8 +11,8 @@
 //      (Sommerzeit) liefert es den VORTAG. Am 1. Januar früh wäre das das falsche Jahr.
 //      Genau so löschte der Aushang zwei Stunden zu spät und rechnete das Urlaubskonto im
 //      falschen Jahr.
-//   2. Ein Vergleich zwischen den beiden Familien. `user_seen.seen_at` ist UTC, aber
-//      `overtime_payouts.entschieden_am` ist Ortszeit — dafür gibt es getSeenAtBerlin().
+//   2. Ein Vergleich zwischen den beiden Familien. `user_seen.seen_at` ist UTC — was die Zähler am Menü
+//      dagegen halten (Änderungsstempel von Aushängen, Notizen, Tagesnotizen), muss es auch sein.
 //   3. Die Zeitzone des PROZESSES. `toLocaleDateString('sv-SE')` ohne Angabe nimmt sie; auf einem
 //      Server, der auf UTC steht, wäre alles lautlos zwei Stunden daneben.
 //
@@ -105,12 +105,12 @@ ok('audit.berlinNow und zeit.berlinJetzt sind dieselbe Rechnung',
 // ── 5. Der Vergleich UTC gegen Ortszeit ist abgesichert ──────────────────────────────────────
 console.log('\n── Der eine Vergleich über die Zonengrenze ──');
 const badges = fs.readFileSync(path.join(WURZEL, 'routes/badges.js'), 'utf8');
-ok('badges.js rechnet seen_at für den Auszahlungs-Vergleich in Ortszeit um',
-  /getSeenAtBerlin\(db, uid, 'betreuer'\)/.test(badges));
-const payouts = fs.readFileSync(path.join(WURZEL, 'routes/payouts.js'), 'utf8');
-ok('… und payouts.js ebenso', /getSeenAtBerlin\(/.test(payouts));
-ok('die übrigen Zähler vergleichen UTC gegen UTC (getSeenAt, unverändert)',
-  /getSeenAt\(db, uid, 'bulletin'\)|getSeenAt\(db, uid, 'notes'\)|getSeenAt\(db, uid, 'absences'\)/.test(badges));
+ok('die Zähler „seit dem letzten Besuch" vergleichen gegen user_seen (getSeenAt): Aushänge, Notizen, Tagesnotiz',
+  /getSeenAt\(db, uid, 'bulletin'\)/.test(badges) && /getSeenAt\(db, uid, 'notes'\)/.test(badges) && /getSeenAt\(db, uid, 'tagesnotiz'\)/.test(badges));
+ok('… und setzen die Marke in UTC (strftime now), nicht in Ortszeit', /seen_at = strftime\('%Y-%m-%d %H:%M:%f', 'now'\)/.test(badges) && !/berlinJetzt\(/.test(badges));
+const tagRoute = fs.readFileSync(path.join(WURZEL, 'routes/tag.js'), 'utf8');
+ok('die Tagesnotiz schreibt ihren Änderungsstempel ebenfalls in UTC',
+  /const JETZT = "strftime\('%Y-%m-%d %H:%M:%f', 'now'\)"/.test(tagRoute) && /updated_at = \$\{JETZT\}/.test(tagRoute));
 
 console.log(`\nZeitzonen: ${pass} bestanden, ${fail} fehlgeschlagen`);
 if (fail) { console.log('Fehlgeschlagen: ' + fails.join(', ')); process.exit(1); }

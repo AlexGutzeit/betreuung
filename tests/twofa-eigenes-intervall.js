@@ -150,7 +150,7 @@ const zustand = async (t) => (await req('GET', '/api/auth/2fa/status', t)).body.
     // Scharfschalten braucht einen eigenen Authenticator des Admins.
     const aSetup = (await req('POST', '/api/auth/2fa/setup', admin, {})).body;
     await req('POST', '/api/auth/2fa/verify', admin, { code: await frisch(aSetup.geheim) });
-    r = await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'woechentlich', twofa_code: await frisch(aSetup.geheim) });
+    r = await req('PUT', '/api/settings', admin, { twofa_betreuer: 'woechentlich', twofa_code: await frisch(aSetup.geheim) });
     ok('Pflicht „wöchentlich" steht', r.status === 200, `${r.status} ${r.text.slice(0, 70)}`);
     z = await zustand(maT);
     ok('die Anzeige nennt jetzt die Vorgabe', z.modus === 'woechentlich' && z.pflicht === true, JSON.stringify({ m: z.modus, p: z.pflicht }));
@@ -165,7 +165,7 @@ const zustand = async (t) => (await req('GET', '/api/auth/2fa/status', t)).body.
     ok('strenger („täglich") geht, und es gilt', r.status === 200 && z.eigen_modus === 'taeglich' && z.wirksam === 'taeglich', `${r.status} ${JSON.stringify({ e: z.eigen_modus, w: z.wirksam })}`);
 
     console.log('\n── Nimmt die Verwaltung die Pflicht zurück, gilt wieder der eigene Wunsch ──');
-    await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'aus' });
+    await req('PUT', '/api/settings', admin, { twofa_betreuer: 'aus' });
     z = await zustand(maT);
     ok('wieder wählbar', z.eigen_modus_waehlbar === true);
     ok('… und es gilt wieder der eigene Wunsch („täglich")', z.eigen_modus === 'taeglich' && z.wirksam === 'taeglich' && z.modus_text === 'aus',
@@ -195,7 +195,7 @@ const zustand = async (t) => (await req('GET', '/api/auth/2fa/status', t)).body.
     let zb = await zustand(bT);
     ok('   → es gilt „monatlich"', zb.eigen_modus === 'monatlich' && zb.pflicht === false, JSON.stringify({ e: zb.eigen_modus, p: zb.pflicht }));
 
-    await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'woechentlich', twofa_code: await frisch(aSetup.geheim) });
+    await req('PUT', '/api/settings', admin, { twofa_betreuer: 'woechentlich', twofa_code: await frisch(aSetup.geheim) });
     zb = await zustand(bT);
     ok('2) Pflicht „woechentlich" kommt → sie gilt', zb.modus === 'woechentlich' && zb.pflicht === true, JSON.stringify({ m: zb.modus }));
     ok('   → und abschalten geht jetzt NICHT',
@@ -205,7 +205,7 @@ const zustand = async (t) => (await req('GET', '/api/auth/2fa/status', t)).body.
     ok('   → sein „monatlich" bleibt gespeichert, es gilt die strengere Pflicht', (await zustand(bT)).eigen_modus === 'monatlich' && (await zustand(bT)).wirksam === 'woechentlich');
     ok('   → aber sein Authenticator ist unveraendert aktiv', (await zustand(bT)).eingerichtet === true);
 
-    await req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'aus' });
+    await req('PUT', '/api/settings', admin, { twofa_betreuer: 'aus' });
     zb = await zustand(bT);
     ok('3) Pflicht faellt weg → wieder „monatlich"',
       zb.pflicht === false && zb.eigen_modus === 'monatlich', JSON.stringify({ p: zb.pflicht, e: zb.eigen_modus }));

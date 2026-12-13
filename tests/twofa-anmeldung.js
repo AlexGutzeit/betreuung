@@ -123,7 +123,7 @@ async function scharfSchalten(adminToken, werte) {
 
     console.log('\n── 3. Anmelden in zwei Schritten ──');
     // Rolle „mitarbeiter" auf „jedes Mal" stellen.
-    await scharfSchalten(adminToken, { twofa_mitarbeiter: 'immer' });
+    await scharfSchalten(adminToken, { twofa_betreuer: 'immer' });
     const stufe1 = await anmelden('max', maPw);
     ok('Schritt 1 liefert KEINEN Token', stufe1.status === 200 && !stufe1.body.token, JSON.stringify(stufe1.body).slice(0, 90));
     ok('… sondern die Aufforderung zum Code', stufe1.body.zwei_faktor_erforderlich === true);
@@ -141,7 +141,7 @@ async function scharfSchalten(adminToken, werte) {
       { zwischen_token: stufe1.body.zwischen_token, code: jetztCode });
     ok('richtiger Code → voller Token', stufe2.status === 200 && !!stufe2.body.token, `${stufe2.status} ${stufe2.text.slice(0, 70)}`);
     ok('… mit den Nutzerdaten wie bei der normalen Anmeldung',
-      stufe2.body.user && stufe2.body.user.username === 'max' && 'can_plan' in stufe2.body.user);
+      stufe2.body.user && stufe2.body.user.username === 'max' && 'can_bulletin' in stufe2.body.user);
     ok('… und der Token funktioniert', (await req('GET', '/api/start', stufe2.body.token)).status === 200);
 
     console.log('\n── 3b. Derselbe Code lässt sich kein zweites Mal einlösen ──');
@@ -175,7 +175,7 @@ async function scharfSchalten(adminToken, werte) {
       `${klapptTrotzdem.status} ${klapptTrotzdem.text.slice(0, 70)}`);
 
     console.log('\n── 4. Gerät merken ──');
-    await req('PUT', '/api/settings', adminToken, { twofa_mitarbeiter: 'geraet' });
+    await req('PUT', '/api/settings', adminToken, { twofa_betreuer: 'geraet' });
     const g1 = await anmelden('max', maPw);
     ok('Code wird verlangt (Gerät noch unbekannt)', g1.body.zwei_faktor_erforderlich === true);
     ok('… und diesmal darf man das Gerät merken', g1.body.geraet_merkbar === true);
@@ -197,7 +197,7 @@ async function scharfSchalten(adminToken, werte) {
     ok('das Cookie nützt einem anderen Konto nichts', !!fremderKeks.body.token || fremderKeks.body.zwei_faktor_erforderlich !== undefined);
 
     console.log('\n── 4b. „jedes Mal" lässt sich vom Gerät nicht erweichen ──');
-    await req('PUT', '/api/settings', adminToken, { twofa_mitarbeiter: 'immer' });
+    await req('PUT', '/api/settings', adminToken, { twofa_betreuer: 'immer' });
     const trotzKeks = await anmelden('max', maPw, keks);
     ok('trotz bekanntem Gerät wird ein Code verlangt', trotzKeks.body.zwei_faktor_erforderlich === true,
       JSON.stringify(trotzKeks.body).slice(0, 80));
@@ -206,7 +206,7 @@ async function scharfSchalten(adminToken, werte) {
     ok('… die Umstellung wirkte also sofort, ohne Neustart', true);
 
     console.log('\n── 5. Einrichtungs-Zwang (Nutzer ohne Authenticator) ──');
-    await scharfSchalten(adminToken, { twofa_chef: 'woechentlich' });
+    await scharfSchalten(adminToken, { twofa_leitung: 'woechentlich' });
     const chef = await anmelden('leitung', pw('leitung'));
     ok('Anmeldung klappt (Passwort reicht, es gibt ja noch keinen Authenticator)', !!chef.body.token);
     const gesperrt = await req('GET', '/api/start', chef.body.token);
@@ -221,7 +221,7 @@ async function scharfSchalten(adminToken, werte) {
     // Die uebrigen Karten der Konto-Seite muessen ebenfalls laden — sonst steht derjenige, den wir
     // gerade zur Einrichtung zwingen, vor einer halb kaputten Seite.
     for (const [name, pfad] of [['Profilbilder', '/api/avatare'], ['eigene Stammdaten', '/api/users/meine-stammdaten'],
-                                ['Geburtstags-Freigabe', '/api/users/geburtstag-freigabe'], ['Push-Einstellungen', '/api/push/prefs']]) {
+                                ['Kontakt-Freigaben', '/api/kontakte/mein-profil'], ['Push-Einstellungen', '/api/push/prefs']]) {
       ok(`erreichbar bleibt: ${name}`, (await req('GET', pfad, chef.body.token)).status === 200, pfad);
     }
     ok('gesperrt bleibt: der Live-Draht', (await req('GET', '/api/events/ticket', chef.body.token)).status === 403);
@@ -237,7 +237,7 @@ async function scharfSchalten(adminToken, werte) {
     console.log('\n── 6. Abschalten nur, wenn die Rolle es zulässt ──');
     const ausVerboten = await req('POST', '/api/auth/2fa/aus', chef.body.token, { code: await frischerCode(chefSetup.body.geheim) });
     ok('bei Pflicht-Rolle abgelehnt', ausVerboten.status === 403, `${ausVerboten.status} ${ausVerboten.text.slice(0, 70)}`);
-    await req('PUT', '/api/settings', adminToken, { twofa_chef: 'aus' });
+    await req('PUT', '/api/settings', adminToken, { twofa_leitung: 'aus' });
     const ausErlaubt = await req('POST', '/api/auth/2fa/aus', chef.body.token, { code: await frischerCode(chefSetup.body.geheim) });
     ok('ohne Pflicht erlaubt', ausErlaubt.status === 200, `${ausErlaubt.status} ${ausErlaubt.text.slice(0, 70)}`);
     ok('… danach ist nichts mehr eingerichtet',

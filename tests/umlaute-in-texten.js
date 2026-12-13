@@ -91,7 +91,8 @@ function texte(quelle) {
 // bewusst nicht darin. Wer hier ein neues Wort ergänzt, prüft es an den Beispielen unten.
 const FALSCH = /(aehnlich|aender|aeumt|aufloes|auftraeg|waehl|beruehr|bestaetig|bloeck|eintraeg|eigentuem|empfaeng|endgueltig|schluess|flaeche|frueh|fuehr|gaeb|gehoer|geloesch|oeffn|geprueft|geraet|gruen|gueltig|haelt|haendl|haett|kaem|gefuegt|koenn|laeng|loesch|loest|buero|menue|muess|traeg|naechst|naenn|noetig|oeffentl|woert|pruef|rueck|stuend|taeglich|ueber|veraender|spruengl|verdaechtig|schlaeg|waer|woechentl|moeglich|wuerd|zaehl|zufaell|blaett|groess|spaet|faell|haeng|fuell|guenst|kuerz|muell|stueck|natuerl|verfueg|zustaend|gebuehr|beschraenk|erklaer|haeuf|laess|laeuft|koerper|uebl|ungefaehr|faehig)/i;
 const FALSCH_GANZ = /^(fuer|Fuer|waere|waeren|haette|koennte|muesste)$/;
-const SQL = /^\s*(CREATE|SELECT|INSERT|UPDATE|DELETE|ALTER|PRAGMA|DROP|WITH)\b/i;
+// SQL darf mit Kommentarzeilen beginnen (-- ── Konten ──): Das Schema der App tut das
+const SQL = /^\s*(--[^\n]*\n\s*)*(CREATE|SELECT|INSERT|UPDATE|DELETE|ALTER|PRAGMA|DROP|WITH)\b/i;
 const ATTR_KENNUNG = /^(class|id|for|name|type|href|src|style|data-[\w-]+|role|method|action|accept|autocomplete|inputmode|pattern|rel|target|lang|aria-controls|aria-describedby|aria-labelledby)$/i;
 
 function funde(quelltext) {
@@ -124,6 +125,7 @@ const beispiel = (code) => funde(code).map(f => f.wort);
 ok('findet „fuer" in einer Meldung', beispiel("toast('Nur fuer Admins', 'error');").includes('fuer'));
 ok('findet „geloescht" in einer Vorlage', beispiel('x = `Eintrag ${id} geloescht`;').includes('geloescht'));
 ok('findet Ersatzschreibung im title-Attribut', beispiel('h = `<button title="Eintrag loeschen">x</button>`;').includes('loeschen'));
+ok('ignoriert SQL, auch wenn es mit einer Kommentarzeile beginnt', beispiel('db.exec(`\n  -- Konten\n  CREATE TABLE x (geaendert TEXT, bestaetigen INTEGER)`);').length === 0);
 ok('ignoriert Kommentare', beispiel('// Frueher war das anders\n/* fuer alle */ x = 1;').length === 0);
 ok('ignoriert echte Wörter (neue, aktuell, Dauer, zuerst, Quelle)', beispiel("t = 'Neue Dauer: zuerst aktuelle Quelle';").length === 0);
 ok('ignoriert Kennungen: Route, Feld, DB-Wert, Klasse, Funktionsname',

@@ -77,8 +77,8 @@ async function scharfSchalten(adminToken, werte) {
     // Abschalten geht ohne Code, Scharfschalten nicht — der Helfer nimmt dafuer seinen eigenen
     // Admin mit eigenem Authenticator.
     const stellen = (wert) => (wert === 'aus')
-      ? req('PUT', '/api/settings', admin, { twofa_mitarbeiter: 'aus' })
-      : scharfSchalten(admin, { twofa_mitarbeiter: wert });
+      ? req('PUT', '/api/settings', admin, { twofa_betreuer: 'aus' })
+      : scharfSchalten(admin, { twofa_betreuer: wert });
     const status = async (t) => (await req('GET', '/api/auth/2fa/status', t)).body.zwei_faktor;
 
     console.log('── 1. Freiwillig einrichten, Rolle steht auf „aus" ──');

@@ -14,7 +14,8 @@ function req(m, p, t, b) {
     r.on('error', rej); if (d) r.write(d); r.end(); });
 }
 const login = async (u, pw) => req('POST', '/api/auth/login', null, { username: u, password: pw });
-const roleOf = async (admin, id) => (await req('GET', `/api/users/${id}`, admin)).body.user.role;
+const konto = async (admin, id) => ((await req('GET', '/api/users', admin)).body.users || []).find(u => u.id === id) || {};
+const roleOf = async (admin, id) => (await konto(admin, id)).role;
 
 (async () => {
   try { fs.unlinkSync(DB); } catch (_) {}
@@ -45,14 +46,16 @@ const roleOf = async (admin, id) => (await req('GET', `/api/users/${id}`, admin)
     ok('Chef → ungültige Rolle: 400', r.status === 400, 'status=' + r.status);
 
     r = await req('POST', '/api/users', chef, { username: 'x_admin', password: 'Test1234!', name: 'X', role: 'admin' });
-    ok('Chef → POST role=admin: 400 (Regression, war schon so)', r.status === 400, 'status=' + r.status);
+    ok('Leitung → POST role=admin: abgelehnt (403), kein Konto', r.status === 403 && !((await req('GET', '/api/users', admin)).body.users || []).some(u => u.username === 'x_admin'), 'status=' + r.status);
 
     // ── Erlaubtes bleibt erlaubt ──
-    r = await req('PUT', `/api/users/${opfer.id}`, chef, { name: 'Opfer Neu', target_hours_per_week: 35 });
-    ok('Chef → normale Bearbeitung (Name/Soll, keine Rolle): 200', r.status === 200, 'status=' + r.status);
+    r = await req('PUT', `/api/users/${opfer.id}`, chef, { name: 'Opfer Neu', can_termine: true });
+    ok('Leitung → normale Bearbeitung (Name, ein Einzelrecht; keine Rolle): 200', r.status === 200, 'status=' + r.status);
 
-    r = await req('PUT', `/api/users/${opfer.id}`, chef, { role: 'buchhalter' });
-    ok('Chef → erlaubte Rolle (buchhalter): 200', r.status === 200 && (await roleOf(admin, opfer.id)) === 'buchhalter', 'status=' + r.status);
+    r = await req('PUT', `/api/users/${opfer.id}`, chef, { role: 'leitung' });
+    ok('Leitung → erlaubte Rolle (leitung): 200', r.status === 200 && (await roleOf(admin, opfer.id)) === 'leitung', 'status=' + r.status);
+    r = await req('PUT', `/api/users/${opfer.id}`, chef, { role: 'eltern' });
+    ok('Leitung → Teamkonto zu „eltern" machen, ohne Familie: 400 (ein Elternkonto braucht seine Familie)', r.status === 400, 'status=' + r.status);
 
     // ── Admin DARF admin vergeben ──
     r = await req('PUT', `/api/users/${opfer.id}`, admin, { role: 'admin' });
@@ -68,7 +71,7 @@ const roleOf = async (admin, id) => (await req('GET', `/api/users/${id}`, admin)
     const u2 = (await req('POST', '/api/users', admin, { username: 'name_b', password: 'Test1234!', name: 'B', role: 'betreuer' })).body.user;
     r = await req('PUT', `/api/users/${u2.id}`, admin, { username: 'name_a' });
     ok('PUT auf bereits vergebenen Benutzernamen: 409', r.status === 409, 'status=' + r.status);
-    ok('Benutzername unverändert nach 409', (await req('GET', `/api/users/${u2.id}`, admin)).body.user.username === 'name_b');
+    ok('Benutzername unverändert nach 409', (await konto(admin, u2.id)).username === 'name_b');
     r = await req('PUT', `/api/users/${u2.id}`, admin, { username: 'name_b', name: 'B neu' });
     ok('PUT mit unverändertem eigenen Namen: 200 (kein Fehlalarm)', r.status === 200, 'status=' + r.status);
     r = await req('PUT', `/api/users/${u2.id}`, admin, { username: 'name_c' });

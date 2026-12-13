@@ -96,8 +96,8 @@ const vorTagen = t => vorStunden(t * 24);
     console.log('\n── B) Vorgabe nach dem Update: für niemanden ändert sich etwas ──');
     const start = (await req('GET', '/api/settings', admin)).body.settings;
     ok('keine der vier Einstellungen ist gesetzt',
-      !start.twofa_admin && !start.twofa_chef && !start.twofa_buchhalter && !start.twofa_mitarbeiter,
-      JSON.stringify({ a: start.twofa_admin, c: start.twofa_chef }));
+      !start.twofa_admin && !start.twofa_leitung && !start.twofa_eltern && !start.twofa_betreuer,
+      JSON.stringify({ a: start.twofa_admin, c: start.twofa_leitung }));
 
     // Der Admin richtet sich zuerst selbst einen Authenticator ein.
     //
@@ -105,7 +105,7 @@ const vorTagen = t => vorStunden(t * 24);
     // Recht: Sobald twofa_admin scharf steht und der Admin keinen Authenticator hat, greift der
     // Einrichtungs-Zwang sofort und jede weitere Anfrage bekommt 403. Genau so soll es sein; hier
     // ist es nur laestig. (Beim ersten Lauf ist mir dieser Test deshalb umgefallen.)
-    // Dasselbe gilt fuer den Chef, sobald weiter unten twofa_chef scharf gestellt wird.
+    // Dasselbe gilt fuer den Chef, sobald weiter unten twofa_leitung scharf gestellt wird.
     const geheimnisse = {};
     const einrichten = async (token, wer) => {
       const setup = await req('POST', '/api/auth/2fa/setup', token);
@@ -126,28 +126,28 @@ const vorTagen = t => vorStunden(t * 24);
     // Alle vier Rollen in EINEM Aufruf von „aus" auf Pflicht — dafuer verlangt der Server seit
     // dem 23.08.2026 einen gueltigen Code des Aufrufers (tests/twofa-scharfschalten.js).
     const gut = await req('PUT', '/api/settings', admin,
-      { twofa_admin: 'immer', twofa_chef: 'woechentlich', twofa_buchhalter: 'monatlich', twofa_mitarbeiter: 'geraet',
+      { twofa_admin: 'immer', twofa_leitung: 'woechentlich', twofa_eltern: 'monatlich', twofa_betreuer: 'geraet',
         twofa_code: codeFuerScharf('Admin') });
     ok('gültige Werte werden gespeichert', gut.status === 200, `${gut.status} ${gut.text.slice(0, 90)}`);
     const jetzt = (await req('GET', '/api/settings', admin)).body.settings;
     ok('… und stehen danach drin',
-      jetzt.twofa_admin === 'immer' && jetzt.twofa_chef === 'woechentlich'
-      && jetzt.twofa_buchhalter === 'monatlich' && jetzt.twofa_mitarbeiter === 'geraet',
-      JSON.stringify(jetzt.twofa_chef));
-    const bloed = await req('PUT', '/api/settings', admin, { twofa_chef: 'manchmal' });
+      jetzt.twofa_admin === 'immer' && jetzt.twofa_leitung === 'woechentlich'
+      && jetzt.twofa_eltern === 'monatlich' && jetzt.twofa_betreuer === 'geraet',
+      JSON.stringify(jetzt.twofa_leitung));
+    const bloed = await req('PUT', '/api/settings', admin, { twofa_leitung: 'manchmal' });
     ok('ein erfundener Wert wird abgelehnt', bloed.status === 400, `${bloed.status} ${bloed.text.slice(0, 80)}`);
     ok('… und ändert nichts',
-      (await req('GET', '/api/settings', admin)).body.settings.twofa_chef === 'woechentlich');
+      (await req('GET', '/api/settings', admin)).body.settings.twofa_leitung === 'woechentlich');
 
     console.log('\n── B) Der Riegel: nur ein Admin darf die Admin-Pflicht ändern ──');
     const chefVersuch = await req('PUT', '/api/settings', chef, { twofa_admin: 'aus' });
     ok('Chef darf twofa_admin NICHT ändern', chefVersuch.status === 403, `${chefVersuch.status} ${chefVersuch.text.slice(0, 80)}`);
     ok('… der Wert steht unverändert auf „immer"',
       (await req('GET', '/api/settings', admin)).body.settings.twofa_admin === 'immer');
-    const chefDarf = await req('PUT', '/api/settings', chef, { twofa_mitarbeiter: 'taeglich' });
+    const chefDarf = await req('PUT', '/api/settings', chef, { twofa_betreuer: 'taeglich' });
     ok('… die anderen Rollen darf der Chef sehr wohl ändern', chefDarf.status === 200, String(chefDarf.status));
     ok('… und das ist auch angekommen',
-      (await req('GET', '/api/settings', admin)).body.settings.twofa_mitarbeiter === 'taeglich');
+      (await req('GET', '/api/settings', admin)).body.settings.twofa_betreuer === 'taeglich');
     const adminDarf = await req('PUT', '/api/settings', admin, { twofa_admin: 'taeglich' });
     ok('der Admin selbst darf es', adminDarf.status === 200, String(adminDarf.status));
 
@@ -157,15 +157,15 @@ const vorTagen = t => vorStunden(t * 24);
     // am Zwischenspeicher von modusFuerRolle vorbei. Ob das Verwerfen des Speichers wirkt, kann
     // erst der Anmelde-Test zeigen, der modusFuerRolle wirklich benutzt. Bis dahin steht hier nur
     // die ehrliche, kleinere Aussage.
-    await req('PUT', '/api/settings', admin, { twofa_buchhalter: 'aus' });
-    const sofort = (await req('GET', '/api/settings', admin)).body.settings.twofa_buchhalter;
+    await req('PUT', '/api/settings', admin, { twofa_eltern: 'aus' });
+    const sofort = (await req('GET', '/api/settings', admin)).body.settings.twofa_eltern;
     ok('der geänderte Wert steht in der Datenbank', sofort === 'aus', String(sofort));
 
     console.log('\n── B) Andere Einstellungen bleiben unberührt (Abwärtskompatibilität) ──');
-    await req('PUT', '/api/settings', admin, { company_name: 'SenTec', work_start_default: '07:30' });
+    await req('PUT', '/api/settings', admin, { company_name: 'Tagespflege Probe', betreuung_von: '07:15' });
     const misch = (await req('GET', '/api/settings', admin)).body.settings;
-    ok('Firmenname gespeichert', misch.company_name === 'SenTec');
-    ok('Arbeitsbeginn gespeichert', misch.work_start_default === '07:30');
+    ok('Name der Einrichtung gespeichert', misch.company_name === 'Tagespflege Probe');
+    ok('Beginn der Betreuung gespeichert', misch.betreuung_von === '07:15');
     ok('… und die 2FA-Werte stehen weiterhin', misch.twofa_admin === 'taeglich', String(misch.twofa_admin));
     ok('der schmale Endpunkt für alle Rollen antwortet weiterhin',
       (await req('GET', '/api/settings/betrieb', chef)).status === 200);
