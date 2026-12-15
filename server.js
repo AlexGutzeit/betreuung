@@ -154,14 +154,18 @@ app.use('/api/abholungen', betreuungstag.abholungen);
 app.use('/api/tagesnotizen', betreuungstag.tagesnotizen);
 app.use('/api/vorrat', betreuungstag.vorrat);
 app.use('/api/abwesenheiten', require('./routes/abwesenheit'));
-app.use('/api/termine', require('./routes/termine'));
+// Kalender, Aushänge und Dokumente hängen an keiner Familie. Eltern sehen sie immer; eine Bezugsperson nur mit
+// dem passenden Haken in mindestens einer ihrer Verbindungen (rechte.js, BEZUG_RECHTE).
+const mitFamilienRecht = (recht) => (req, res, next) => authenticate(req, res, () =>
+  (require('./rechte').hatRecht(require('./database/init').getDb(), req.user, recht) ? next() : res.status(403).json({ error: 'Keine Berechtigung' })));
+app.use('/api/termine', mitFamilienRecht('kalender'), require('./routes/termine'));
 app.use('/api/nachrichten', require('./routes/nachrichten'));
 app.use('/api/nachweis', require('./routes/nachweis'));
 app.use('/api/start', require('./routes/start'));
 app.use('/api/papierkorb', require('./routes/papierkorb'));
 // Für alle: Aushänge, Dokumente (Eltern: nur freigegebene Äste), Kontaktliste
-app.use('/api/bulletin', require('./routes/bulletin'));
-app.use('/api/documents', require('./routes/documents'));
+app.use('/api/bulletin', mitFamilienRecht('aushang'), require('./routes/bulletin'));
+app.use('/api/documents', mitFamilienRecht('aushang'), require('./routes/documents'));
 app.use('/api/kontakte', require('./routes/kontakte'));
 // Notizen sind Sache des Teams. Die Schranke steht HIER, vor der ganzen Route — nicht in jeder ihrer
 // rund dreißig Wege einzeln, wo eine vergessene Stelle niemandem auffiele. Ausnahme: der Live-Strom einer

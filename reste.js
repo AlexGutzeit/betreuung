@@ -43,11 +43,11 @@ const ANHAENGSEL = [
   ['notiz_erinnerungen', 'user_id', 'users', 'Notiz-Erinnerungen gelöschter Konten'],
   // Familien: mit ihnen gehen Kinder, Nachrichten-Faden und Zusagen
   ['kinder', 'familie_id', 'familien', 'Kinder gelöschter Familien'],
+  ['bezugspersonen', 'familie_id', 'familien', 'Bezugspersonen gelöschter Familien'],
   ['nachrichten', 'familie_id', 'familien', 'Nachrichten gelöschter Familien'],
   ['nachricht_gelesen', 'familie_id', 'familien', 'Gelesen-Merker gelöschter Familien'],
   ['termin_zusagen', 'familie_id', 'familien', 'Zusagen gelöschter Familien'],
   // Kinder: mit ihnen geht alles, was über sie geführt wurde
-  ['kind_kontakte', 'kind_id', 'kinder', 'Kontakte gelöschter Kinder'],
   ['kind_abwesenheit', 'kind_id', 'kinder', 'Abwesenheiten gelöschter Kinder'],
   ['abholungen', 'kind_id', 'kinder', 'Abholmeldungen gelöschter Kinder'],
   ['anwesenheit', 'kind_id', 'kinder', 'Anwesenheit gelöschter Kinder'],
@@ -61,6 +61,7 @@ const ANHAENGSEL = [
 
 // Inhalt: bleibt stehen, auch wenn der Verweis ins Leere zeigt. Grund steht dabei.
 const BLEIBT = [
+  ['bezugspersonen', 'user_id', 'users', 'der EINTRAG der Bezugsperson bleibt, wenn ihr Zugang gelöscht wird (sie darf weiter abholen) — konto-loeschen.js löst nur die Verbindung'],
   ['notes', 'user_id', 'users', 'Notiz-Inhalt — das Löschen eines Kontos entfernt seine Notizen ausdrücklich (konto-loeschen.js)'],
   ['bulletin_entries', 'created_by', 'users', 'Aushang (Name dann „Gelöschtes Konto"); läuft nach seiner Frist von selbst ab'],
   ['documents', 'folder_id', 'doc_folders', 'Dokument mit Datei auf der Platte — nur der Ordner-Löschweg entfernt es'],

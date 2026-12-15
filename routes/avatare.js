@@ -99,7 +99,8 @@ function standFuer(db, userId) {
 }
 
 // Wessen Bild darf dieser Betrachter sehen?
-// Das Team sieht alle. Eltern sehen das Team, sich selbst und die eigene Familie — andere Eltern nur, wenn
+// Das Team sieht alle. Die Familienseite sieht das Team, sich selbst und wer zur selben Familie gehört (als Eltern
+// oder Bezugsperson) — andere nur, wenn
 // die sich in der Kontaktliste zeigen (derselbe Haken wie dort, kontakt_profil.zeigen). Ein Foto ist eine
 // Angabe zur Person: Wer sich den anderen Familien nicht zeigen will, zeigt ihnen auch kein Gesicht.
 function darfBildSehen(db, betrachter, zielId) {
@@ -107,7 +108,7 @@ function darfBildSehen(db, betrachter, zielId) {
   const ziel = db.prepare('SELECT id, role, familie_id FROM users WHERE id = ?').get(zielId);
   if (!ziel) return false;
   if (ziel.role !== 'eltern') return true;
-  if (ziel.familie_id && ziel.familie_id === betrachter.familie_id) return true;
+  if (rechte.teilenFamilie(db, betrachter, ziel)) return true;
   const profil = db.prepare('SELECT zeigen FROM kontakt_profil WHERE user_id = ?').get(ziel.id);
   return !!(profil && profil.zeigen);
 }

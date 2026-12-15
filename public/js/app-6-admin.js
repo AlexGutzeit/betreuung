@@ -107,6 +107,10 @@ async function renderSettings() {
               <input type="time" class="form-control" id="s-erinnerung" value="${esc(S.settings.erinnerung_uhrzeit || '18:00')}">
             </div>
             <div class="form-group">
+              <label for="s-abholminuten">„Wer holt ab?" — erinnern nach (Minuten, 0 = nie)</label>
+              <input type="number" class="form-control" id="s-abholminuten" min="0" max="999" step="1" value="${esc(S.settings.abholanfrage_erinnerung_min ?? '15')}">
+            </div>
+            <div class="form-group">
               <label for="s-bundesland">Feiertage nach Bundesland</label>
               <select class="form-control" id="s-bundesland">
                 <option value="">nur bundesweite Feiertage</option>
@@ -417,6 +421,7 @@ openssl ec -in privat.pem -pubout -outform der | base64 | tr -d '\n' &gt; oeffen
         betreuung_von: document.getElementById('s-betreuung-von').value,
         betreuung_bis: document.getElementById('s-betreuung-bis').value,
         erinnerung_uhrzeit: document.getElementById('s-erinnerung').value,
+        abholanfrage_erinnerung_min: document.getElementById('s-abholminuten').value || '0',
         bundesland: document.getElementById('s-bundesland').value,
         einwilligungen_liste: document.getElementById('s-einwilligungen').value,
         vorrat_vorschlaege: document.getElementById('s-vorrat').value,
@@ -922,7 +927,9 @@ const AUDIT_LABELS = {
   familie_papierkorb: 'Familie in den Papierkorb',
   kind_angelegt: 'Kind angelegt',
   kind_geaendert: 'Steckbrief geändert',
-  kind_kontakte: 'Kontakte eines Kindes geändert',
+  bezugsperson_neu: 'Bezugsperson eingetragen',
+  bezugsperson_geaendert: 'Bezugsperson geändert',
+  bezugsperson_entfernt: 'Bezugsperson entfernt',
   kind_papierkorb: 'Kind in den Papierkorb',
   papierkorb_wiederhergestellt: 'Aus dem Papierkorb wiederhergestellt',
   papierkorb_endgueltig: 'Endgültig gelöscht',
@@ -933,6 +940,9 @@ const AUDIT_LABELS = {
   abwesenheit_geloescht: 'Krank/Urlaub zurückgenommen',
   abholung_gemeldet: 'Abholung gemeldet',
   abholung_zurueckgenommen: 'Abholmeldung zurückgenommen',
+  abholung_angefragt: 'Abholung angefragt („Wer holt ab?")',
+  abholung_uebernommen: 'Abholung übernommen',
+  abholung_freigegeben: 'Abholung wieder freigegeben',
   anwesenheit_nachtrag: 'Anwesenheit nachgetragen',
   // Kalender, Aushänge, Nachrichten
   termin_angelegt: 'Termin angelegt',

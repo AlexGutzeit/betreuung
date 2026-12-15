@@ -12,7 +12,7 @@ let _abwMonat = null;   // 'JJJJ-MM' der Monatsübersicht
  */
 async function abwesenheitFormular(alt, vorgabe = {}) {
   let kinder;
-  try { kinder = ((await api('GET', '/api/kinder')) || {}).kinder || []; } catch (e) { toast(e.message, 'error'); return false; }
+  try { kinder = kinderMitRecht(((await api('GET', '/api/kinder')) || {}).kinder, 'melden'); } catch (e) { toast(e.message, 'error'); return false; }
   kinder = kinder.filter(k => k.in_betreuung || (alt && alt.kind_id === k.id));
   if (!kinder.length) { toast('Es ist kein Kind hinterlegt, für das sich etwas melden ließe.', 'error'); return false; }
   const heute = heuteIso();
@@ -129,7 +129,7 @@ async function renderAbwesenheit() {
       api('GET', `/api/abwesenheiten?von=${von}&bis=${bis}`),
       api('GET', '/api/kinder'),
       team ? api('GET', `/api/termine?von=${monatVon}&bis=${monatBis}`) : null]);
-    return abw ? { abw: abw.abwesenheiten, kinder: (kinder && kinder.kinder) || [], kal } : null;
+    return abw ? { abw: abw.abwesenheiten, kinder: kinderMitRecht(kinder && kinder.kinder, 'melden'), kal } : null;
   }, () => renderAbwesenheit());
   if (!d) return;
   const main = document.querySelector('.main');

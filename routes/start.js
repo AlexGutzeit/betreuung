@@ -26,6 +26,9 @@ function naechsterBetreuungstag(db, datum) {
   return datum;
 }
 
+// Die Startseite der Familienseite: je Kind das, was diese Verbindung sehen darf. Eltern alles; eine
+// Bezugsperson immer, wann das Kind gebucht ist und wer abholt (dafür ist sie da) — Krankmeldung, Zeiten,
+// Tagesnotiz und Vorrat nur mit dem jeweiligen Haken bzw. gar nicht (Vorrat besorgen die Eltern).
 function fuerEltern(db, user, heute, morgen) {
   const kinder = rechte.kinderVon(db, user);
   const ids = kinder.map(k => k.id);
@@ -35,32 +38,41 @@ function fuerEltern(db, user, heute, morgen) {
   const abholung = db.prepare(`SELECT * FROM abholungen WHERE datum >= ? AND datum <= ? AND kind_id IN (${platz}) ORDER BY datum`).all(heute, morgen, ...ids);
   const vorrat = db.prepare(`SELECT id, kind_id, text FROM vorrat WHERE status = 'offen' AND kind_id IN (${platz}) ORDER BY created_at`).all(...ids);
   const notizen = new Map(db.prepare(`SELECT * FROM tagesnotizen WHERE datum = ? AND kind_id IN (${platz})`).all(heute, ...ids).map(n => [n.kind_id, n]));
+  const elternFamilie = rechte.elternFamilien(db, user)[0] || null;
 
-  const tagFuer = (k, datum) => {
+  const tagFuer = (k, datum, r) => {
     const w = abwesend.find(a => a.kind_id === k.id && a.von <= datum && a.bis >= datum);
     const h = abholung.find(a => a.kind_id === k.id && a.datum === datum);
     return {
       in_betreuung: rechte.inBetreuung(k, datum),
       gebucht: b.freierTag(db, datum) ? null : b.gebuchtAm(k, datum),
-      abwesend: w ? { id: w.id, art: w.art, von: w.von, bis: w.bis } : null,
-      abholung: h ? { id: h.id, wer: h.wer, uhrzeit: h.uhrzeit } : null,
+      abwesend: (w && r.melden) ? { id: w.id, art: w.art, von: w.von, bis: w.bis } : null,
+      // Wer abholt, sehen die Eltern und wer selbst abholen darf — auch eine offene Anfrage („Wer kann abholen?")
+      abholung: (h && r.abholen) ? { id: h.id, wer: h.wer, uhrzeit: h.uhrzeit, offen: h.status === 'offen', vom_team: !!h.vom_team,
+        kommentar: h.kommentar || '', ich: h.uebernommen_von === user.id } : null,
     };
   };
   return {
     kinder: kinder.map(k => {
+      const v = rechte.verbindungZu(db, user, k.familie_id);
+      const r = v.rechte;
       const a = anwesend.get(k.id), n = notizen.get(k.id);
       return {
         id: k.id, vorname: k.vorname, name: b.kindName(k),
-        heute: { ...tagFuer(k, heute), gebracht: a ? a.gebracht : null, abgeholt: a ? a.abgeholt : null },
-        morgen: tagFuer(k, morgen),
-        vorrat: vorrat.filter(v => v.kind_id === k.id).map(v => ({ id: v.id, text: v.text })),
-        tagesnotiz: n ? { essen: n.essen || '', schlaf_von: n.schlaf_von, schlaf_bis: n.schlaf_bis, stimmung: n.stimmung || '', text: n.text || '' } : null,
+        familie_id: k.familie_id, familie: v.familie, art: v.art, rechte: r,
+        heute: { ...tagFuer(k, heute, r), gebracht: (a && r.tagesnotiz) ? a.gebracht : null, abgeholt: (a && r.tagesnotiz) ? a.abgeholt : null },
+        morgen: tagFuer(k, morgen, r),
+        vorrat: v.art === 'eltern' ? vorrat.filter(x => x.kind_id === k.id).map(x => ({ id: x.id, text: x.text })) : [],
+        tagesnotiz: (n && r.tagesnotiz) ? { essen: n.essen || '', schlaf_von: n.schlaf_von, schlaf_bis: n.schlaf_bis, stimmung: n.stimmung || '', text: n.text || '' } : null,
       };
     }),
-    // Aushänge, die noch bestätigt werden wollen
-    bestaetigen: user.familie_id ? db.prepare(`SELECT b.id, b.title FROM bulletin_entries b WHERE b.bestaetigen = 1 AND COALESCE(b.nur_team, 0) = 0
+    // Was dieses Konto insgesamt darf — für Menü und Knöpfe der Oberfläche
+    rechte: Object.fromEntries(rechte.BEZUG_RECHTE.map(([recht]) => [recht, rechte.hatRecht(db, user, recht)])),
+    ist_eltern: !!elternFamilie,
+    // Aushänge, die noch bestätigt werden wollen (nur Eltern bestätigen)
+    bestaetigen: elternFamilie ? db.prepare(`SELECT b.id, b.title FROM bulletin_entries b WHERE b.bestaetigen = 1 AND COALESCE(b.nur_team, 0) = 0
       AND NOT EXISTS (SELECT 1 FROM bulletin_gelesen g JOIN users u ON u.id = g.user_id
-        WHERE g.entry_id = b.id AND u.familie_id = ? AND g.bestaetigt_am >= b.updated_at) ORDER BY b.created_at DESC`).all(user.familie_id) : [],
+        WHERE g.entry_id = b.id AND u.familie_id = ? AND g.bestaetigt_am >= b.updated_at) ORDER BY b.created_at DESC`).all(elternFamilie) : [],
   };
 }
 
@@ -94,7 +106,7 @@ router.get('/', authenticate, (req, res) => {
     frei_heute: b.freierTag(db, heute) || (b.wochentag(heute) > 5 ? { art: 'wochenende', name: 'Wochenende' } : null),
     einrichtung: b.einstellung(db, 'company_name', ''),
     // Die nächsten Termine (drei Wochen), mit Mitbringen und Zusage-Stand
-    termine: termine.termineIm(db, req.user, heute, b.tagPlus(heute, 21)).slice(0, 12),
+    termine: rechte.hatRecht(db, req.user, 'kalender') ? termine.termineIm(db, req.user, heute, b.tagPlus(heute, 21)).slice(0, 12) : [],
     // Schließtage der nächsten drei Monate — das will jede Familie früh wissen
     schliesstage: db.prepare(`SELECT id, titel, datum, bis_datum FROM termine WHERE art = 'geschlossen' AND deleted_at IS NULL
       AND COALESCE(bis_datum, datum) >= ? AND datum <= ? ORDER BY datum`).all(heute, b.tagPlus(heute, 92)),

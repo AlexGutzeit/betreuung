@@ -54,14 +54,22 @@ const { berlinHeute } = require('../zeit');
   const finn = kind(fWinter, 'Finn', 'Winter', `${jahr - 2}-08-02`, woche('07:30', '14:30', [1, 2, 3, 4, 5]), { hinweise: 'Schläft nur mit seinem Stoffhasen ein.' });
   const lina = kind(fBerg, 'Lina', 'Berger', `${jahr - 3}-11-20`, woche('08:30', '15:00', [1, 3, 5]), { allergien: 'Kuhmilch (Laktose)' });
   const noah = kind(fKlee, 'Noah', 'Klee', `${jahr - 1}-01-09`, woche('08:00', '12:30', [2, 3, 4]));
-  const kontakt = (kid, name, bez, tel, ab, not) => ein('INSERT INTO kind_kontakte (kind_id, name, beziehung, telefon, abholberechtigt, notfall) VALUES (?, ?, ?, ?, ?, ?)', kid, name, bez, tel, ab, not);
-  kontakt(emma, 'Helga Sommer', 'Oma', '0000 111111', 1, 1); kontakt(paul, 'Helga Sommer', 'Oma', '0000 111111', 1, 1);
-  kontakt(finn, 'Ute Brandt', 'Nachbarin', '0000 222222', 1, 0); kontakt(lina, 'Karl Berger', 'Opa', '0000 333333', 1, 1);
-
   const maria = konto('maria.sommer', 'Maria Sommer', 'eltern', { familie: fSommer });
   const peter = konto('peter.sommer', 'Peter Sommer', 'eltern', { familie: fSommer, start: true });
   const wilma = konto('wilma.winter', 'Wilma Winter', 'eltern', { familie: fWinter });
   const tom = konto('tom.berger', 'Tom Berger', 'eltern', { familie: fBerg });
+  // Bezugspersonen: Menschen rund um eine Familie — mit oder ohne eigenen Zugang, je Person eigene Haken.
+  //  · Oma Helga hat einen Zugang und darf abholen: Sie bekommt „Wer holt ab?" und kann übernehmen.
+  //  · Die Nachbarin steht nur in der Liste (kein Zugang).
+  //  · Wilma Winter ist Mutter von Finn UND Bezugsperson bei Familie Sommer (ein Konto, zwei Verbindungen).
+  const helga = konto('helga.sommer', 'Helga Sommer', 'eltern', {});
+  const bezug = (fid, name, bez, tel, felder = {}) => ein(`INSERT INTO bezugspersonen (familie_id, user_id, name, beziehung, telefon, abholen, notfall, r_kalender, r_aushang, r_gesundheit, r_melden, r_nachrichten, r_tagesnotiz, created_by)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, fid, felder.konto || null, name, bez, tel, felder.abholen === false ? 0 : 1, felder.notfall ? 1 : 0,
+    felder.kalender === false ? 0 : 1, felder.aushang === false ? 0 : 1, felder.gesundheit === false ? 0 : 1, felder.melden ? 1 : 0, felder.nachrichten ? 1 : 0, felder.tagesnotiz ? 1 : 0, leitung);
+  bezug(fSommer, 'Helga Sommer', 'Oma', '0000 111111', { konto: helga, notfall: true, tagesnotiz: true });
+  bezug(fSommer, 'Wilma Winter', 'Freundin der Familie', '0000 444444', { konto: wilma, gesundheit: false });
+  bezug(fWinter, 'Ute Brandt', 'Nachbarin', '0000 222222');
+  bezug(fBerg, 'Karl Berger', 'Opa', '0000 333333', { notfall: true });
   db.prepare('INSERT INTO kontakt_profil (user_id, zeigen, telefon, telefon_zeigen, email, email_zeigen, info) VALUES (?, 1, ?, 1, ?, 0, ?)').run(wilma, '0000 444444', 'wilma@example.org', 'Wir suchen eine Fahrgemeinschaft aus Richtung Bahnhof.');
   db.prepare('INSERT INTO kontakt_profil (user_id, zeigen, telefon, telefon_zeigen) VALUES (?, 0, ?, 1)').run(leitung, '0000 555555');
 
@@ -140,6 +148,7 @@ const { berlinHeute } = require('../zeit');
   saveToFile();
   console.log(`Beispieldaten angelegt. Alle Konten haben das Passwort: ${PASSWORT}`);
   console.log('  Team:   admin · leitung (Sabine Lindner) · jana (Betreuerin mit Aushang- und Kalenderrecht)');
-  console.log('  Eltern: maria.sommer · peter.sommer (Startpasswort noch nicht geändert) · wilma.winter · tom.berger');
+  console.log('  Eltern: maria.sommer · peter.sommer (Startpasswort noch nicht geändert) · wilma.winter (auch Bezugsperson bei Familie Sommer) · tom.berger');
+  console.log('  Bezugsperson: helga.sommer (Oma bei Familie Sommer, darf abholen)');
   process.exit(0);
 })().catch(e => { console.error(e); process.exit(1); });

@@ -17,7 +17,8 @@
   const winter = await t.familie('Familie Winter', [{ vorname: 'Finn', betreuung_von: '2026-11-03' }], ['mama.winter']);
   const [emma, paul] = sommer.kinder, finn = winter.kinder[0];
   const [mama, papa] = sommer.eltern, fremd = winter.eltern[0];
-  await t.req('PUT', `/api/kinder/${emma.id}/kontakte`, t.leitung, { kontakte: [{ name: 'Oma Helga', beziehung: 'Oma', abholberechtigt: true }] });
+  await t.req('POST', `/api/familien/${sommer.id}/bezugspersonen`, t.leitung, { name: 'Oma Helga', beziehung: 'Oma', abholen: true });
+  await t.req('POST', `/api/familien/${sommer.id}/bezugspersonen`, t.leitung, { name: 'Tante Rita', beziehung: 'Tante', abholen: false });
   await t.gemeldet();
 
   t.abschnitt('Tagesübersicht');
@@ -25,7 +26,10 @@
   const zeile = (name) => r.body.kinder.find(k => k.vorname === name);
   t.ok('Montag: Emma gebucht 08–15, Paul ohne feste Zeiten gilt als gebucht', r.status === 200 && zeile('Emma').gebucht[1] === '15:00' && zeile('Paul').gebucht === true, r.body.kinder);
   t.ok('Finn fehlt am Montag (Betreuung beginnt erst Dienstag)', !zeile('Finn'));
-  t.ok('Abholberechtigte stehen an der Zeile', zeile('Emma').abholberechtigte[0] === 'Oma Helga (Oma)');
+  // Abholen dürfen: die Eltern (mit Zugang) und die Bezugspersonen mit dem Haken — Tante Rita ohne Haken fehlt
+  const ab = zeile('Emma').abholberechtigte;
+  t.ok('Abholberechtigte stehen an der Zeile: beide Eltern und die Oma, nicht die Tante',
+    ab.length === 3 && ab.filter(x => x.eltern).length === 2 && ab.some(x => x.text === 'Oma Helga (Oma)' && !x.konto && !x.eltern) && !ab.some(x => /Rita/.test(x.text)), ab);
   t.ok('Allergien stehen an der Zeile', zeile('Emma').allergien === 'Erdnüsse');
   t.ok('erwartet: 2', r.body.zahlen.erwartet === 2, r.body.zahlen);
   r = await t.req('GET', `/api/tag?datum=${DI}`, t.leitung);
@@ -79,8 +83,11 @@
   t.abschnitt('Abholmeldung');
   r = await t.req('POST', '/api/abholungen', mama.token, { kind_id: emma.id, wer: 'Oma Helga', uhrzeit: '14:30', kommentar: 'hat den Kindersitz dabei' });
   t.ok('Eltern melden für heute → 201', r.status === 201);
-  let g = await t.meldungAn('Meldung an die Betreuung (Leitung + Betreuer, nicht Admin)', ['bea', 'leitung']);
-  t.ok('… dringend, weil heute; nennt Kind und Abholer', g.meldungen[0].dringend === true && /Emma/.test(g.meldungen[0].title) && /Oma Helga/.test(g.meldungen[0].body), g.meldungen[0]);
+  // Die Betreuung erfährt es (Leitung + Betreuer, nicht der Admin) — und die übrigen der Familie, damit keiner umsonst kommt
+  let g = await t.meldungAn('Meldung an die Betreuung und an den anderen Elternteil — nicht an den Admin, nicht an die Absenderin', ['bea', 'leitung', 'papa.sommer']);
+  const anTeam = g.meldungen.filter(m => m.an !== 'papa.sommer'), anFamilie = g.meldungen.filter(m => m.an === 'papa.sommer');
+  t.ok('… ans Team dringend, weil heute; nennt Kind und Abholer', anTeam.length === 2 && anTeam.every(m => m.dringend === true && /Emma/.test(m.title) && /Oma Helga/.test(m.body)), anTeam);
+  t.ok('… an die Familie führt sie zur Startseite, nicht zur Tagesübersicht', anFamilie.length === 1 && anFamilie[0].url === '/#/start' && /Oma Helga/.test(anFamilie[0].body), anFamilie);
   r = await t.req('POST', '/api/abholungen', mama.token, { kind_id: emma.id, wer: 'Papa' });
   t.ok('zweite Meldung für denselben Tag ERSETZT die erste', r.status === 201 && t.db().prepare('SELECT COUNT(*) AS n FROM abholungen WHERE kind_id = ? AND datum = ?').get(emma.id, heute).n === 1);
   r = await t.req('POST', '/api/abholungen', mama.token, { kind_id: emma.id, datum: gestern, wer: 'Oma' });
@@ -104,12 +111,12 @@
   await t.gemeldet();
   const idMorgen = (await t.req('POST', '/api/abholungen', papa.token, { kind_id: paul.id, datum: morgen, wer: 'Nachbarin Frau Lenz' })).body.id;
   g = await t.gemeldet();
-  t.ok('Meldung für morgen ist nicht dringend', g.meldungen.length === 2 && g.meldungen.every(m => m.dringend === false), g.meldungen);
+  t.ok('Meldung für morgen ist nicht dringend', g.meldungen.length === 3 && g.meldungen.every(m => !m.dringend), g.meldungen);
   r = await t.req('DELETE', `/api/abholungen/${idMorgen}`, fremd.token);
   t.ok('fremde Familie nimmt sie nicht zurück → 404', r.status === 404);
   r = await t.req('DELETE', `/api/abholungen/${idMorgen}`, mama.token);
   t.ok('die eigene Familie schon (auch der andere Elternteil)', r.status === 200);
-  await t.meldungAn('Zurücknehmen wird der Betreuung gemeldet', ['bea', 'leitung']);
+  await t.meldungAn('Zurücknehmen wird der Betreuung gemeldet — und dem anderen Elternteil', ['bea', 'leitung', 'papa.sommer']);
   audit = t.db().prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action IN ('abholung_gemeldet', 'abholung_zurueckgenommen')").get().n;
   t.ok('jede Abholmeldung steht im Protokoll', audit === 4, audit);
 

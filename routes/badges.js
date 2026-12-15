@@ -27,23 +27,26 @@ function computeBadgeCounts(db, user) {
   const team = rechte.istTeam(user);
   const eltern = rechte.istEltern(user);
   const heute = berlinHeute();
-  const kinder = rechte.kinderVon(db, user).map(k => k.id);
+  // Die Familienseite: Vorrat betrifft nur die Eltern (sie besorgen es); Tagesnotizen sieht, wer das Recht hat
+  const elternFamilie = eltern ? (rechte.elternFamilien(db, user)[0] || null) : null;
+  const kinder = (team ? rechte.kinderVon(db, user) : rechte.kinderVon(db, user).filter(k => k.familie_id === elternFamilie)).map(k => k.id);
   const platz = kinder.map(() => '?').join(',') || 'NULL';
+  const notizKinder = eltern ? rechte.kinderVon(db, user, 'tagesnotiz').map(k => k.id) : [];
 
   // ── Aushänge: Neues seit dem letzten Besuch; für Eltern zusätzlich alles, was noch bestätigt werden will
   const sichtbar = team ? '' : ' AND COALESCE(b.nur_team, 0) = 0';
-  let bulletin = db.prepare(`SELECT COUNT(*) AS n FROM bulletin_entries b
-    WHERE b.updated_at > ? AND COALESCE(b.updated_by, b.created_by) != ?${sichtbar}`).get(getSeenAt(db, uid, 'bulletin'), uid).n;
+  let bulletin = rechte.hatRecht(db, user, 'aushang') ? db.prepare(`SELECT COUNT(*) AS n FROM bulletin_entries b
+    WHERE b.updated_at > ? AND COALESCE(b.updated_by, b.created_by) != ?${sichtbar}`).get(getSeenAt(db, uid, 'bulletin'), uid).n : 0;
   let bestaetigen = 0;
-  if (eltern && user.familie_id) {
+  if (eltern && elternFamilie) {
     bestaetigen = db.prepare(`SELECT COUNT(*) AS n FROM bulletin_entries b WHERE b.bestaetigen = 1 AND COALESCE(b.nur_team, 0) = 0
       AND NOT EXISTS (SELECT 1 FROM bulletin_gelesen g JOIN users u ON u.id = g.user_id
-        WHERE g.entry_id = b.id AND u.familie_id = ? AND g.bestaetigt_am >= b.updated_at)`).get(user.familie_id).n;
+        WHERE g.entry_id = b.id AND u.familie_id = ? AND g.bestaetigt_am >= b.updated_at)`).get(elternFamilie).n;
     // Nicht doppelt zählen: Ein neuer Aushang, der bestätigt werden will, ist EIN Anlass
     const beides = db.prepare(`SELECT COUNT(*) AS n FROM bulletin_entries b WHERE b.bestaetigen = 1 AND COALESCE(b.nur_team, 0) = 0
       AND b.updated_at > ? AND COALESCE(b.updated_by, b.created_by) != ?
       AND NOT EXISTS (SELECT 1 FROM bulletin_gelesen g JOIN users u ON u.id = g.user_id
-        WHERE g.entry_id = b.id AND u.familie_id = ? AND g.bestaetigt_am >= b.updated_at)`).get(getSeenAt(db, uid, 'bulletin'), uid, user.familie_id).n;
+        WHERE g.entry_id = b.id AND u.familie_id = ? AND g.bestaetigt_am >= b.updated_at)`).get(getSeenAt(db, uid, 'bulletin'), uid, elternFamilie).n;
     bulletin = bulletin + bestaetigen - beides;
   }
 
@@ -67,10 +70,21 @@ function computeBadgeCounts(db, user) {
     ? db.prepare(`SELECT COUNT(*) AS n FROM vorrat WHERE status = ? AND kind_id IN (${platz})`).get(team ? 'gebracht' : 'offen', ...kinder).n
     : 0;
 
+  // ── „Wer holt ab?" (Familienseite): offene Anfragen für Kinder, die dieses Konto abholen darf — außer der eigenen.
+  //    Steht am Menüpunkt „Start", dort übernimmt man.
+  let abholen = 0;
+  if (eltern) {
+    const abholKinder = rechte.kinderVon(db, user, 'abholen').map(k => k.id);
+    if (abholKinder.length) {
+      abholen = db.prepare(`SELECT COUNT(*) AS n FROM abholungen WHERE status = 'offen' AND datum >= ? AND COALESCE(created_by, 0) != ?
+        AND kind_id IN (${abholKinder.map(() => '?').join(',')})`).get(heute, uid, ...abholKinder).n;
+    }
+  }
+
   // ── Tagesnotizen (nur Eltern): neue oder ergänzte seit dem letzten Besuch
   let tagesnotiz = 0;
-  if (eltern && kinder.length) {
-    tagesnotiz = db.prepare(`SELECT COUNT(*) AS n FROM tagesnotizen WHERE updated_at > ? AND kind_id IN (${platz})`).get(getSeenAt(db, uid, 'tagesnotiz'), ...kinder).n;
+  if (eltern && notizKinder.length) {
+    tagesnotiz = db.prepare(`SELECT COUNT(*) AS n FROM tagesnotizen WHERE updated_at > ? AND kind_id IN (${notizKinder.map(() => '?').join(',')})`).get(getSeenAt(db, uid, 'tagesnotiz'), ...notizKinder).n;
   }
 
   // ── Notizen (nur Team): geteilte Notizen, die jemand anderes geändert hat; Angebote; eigene Erinnerungen
@@ -95,7 +109,7 @@ function computeBadgeCounts(db, user) {
     notes += notizErinnerungen;
   }
 
-  return { bulletin, bestaetigen, nachrichten: nachr, abwesenheit, heute: heuteOffen, vorrat, tagesnotiz, notes, notizErinnerungen };
+  return { bulletin, bestaetigen, nachrichten: nachr, abwesenheit, heute: heuteOffen, abholen, vorrat, tagesnotiz, notes, notizErinnerungen };
 }
 
 router.get('/', authenticate, (req, res) => {

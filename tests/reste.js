@@ -92,8 +92,9 @@ function starteInit(dbPfad, nachher) {
     d.run("INSERT INTO familien (id, name) VALUES (900, 'Familie Da')");
     d.run("INSERT INTO kinder (id, familie_id, vorname) VALUES (901, 900, 'Bleibt')");                 // gültig
     d.run("INSERT INTO kinder (id, familie_id, vorname) VALUES (902, 999, 'Verwaist')");               // Familie weg
-    d.run("INSERT INTO kind_kontakte (kind_id, name) VALUES (901, 'Oma Bleibt')");                      // gültig
-    d.run("INSERT INTO kind_kontakte (kind_id, name) VALUES (902, 'Oma Verwaist')");                    // zweite Stufe
+    d.run("INSERT INTO bezugspersonen (familie_id, name) VALUES (900, 'Oma Bleibt')");                  // gültig
+    d.run("INSERT INTO bezugspersonen (familie_id, name) VALUES (999, 'Oma Verwaist')");                // Familie weg
+    d.run("INSERT INTO bezugspersonen (familie_id, name, user_id) VALUES (900, 'Onkel ohne Zugang', 777)");   // Konto weg — der EINTRAG bleibt
     d.run("INSERT INTO anwesenheit (kind_id, datum, gebracht) VALUES (901, '2026-09-01', '08:00')");    // gültig
     d.run("INSERT INTO anwesenheit (kind_id, datum, gebracht) VALUES (902, '2026-09-01', '08:00')");    // zweite Stufe
     d.run("INSERT INTO tagesnotizen (kind_id, datum, text) VALUES (777, '2026-09-01', 'Kind gibt es nicht mehr')");   // Kind weg
@@ -121,9 +122,10 @@ function starteInit(dbPfad, nachher) {
     const zahl = (text) => (weg.find(w => w.text === text) || {}).anzahl || 0;
     ok('das Kind ohne Familie ist weg, das Kind mit Familie bleibt',
       zahl('Kinder gelöschter Familien') === 1 && JSON.stringify(werte(d, 'SELECT id FROM kinder')) === '[[901]]', JSON.stringify(weg));
-    ok('zweite Stufe: Kontakt und Anwesenheit des verwaisten Kindes sind mit weg, die des anderen bleiben',
-      JSON.stringify(werte(d, 'SELECT kind_id, name FROM kind_kontakte')) === '[[901,"Oma Bleibt"]]'
-        && JSON.stringify(werte(d, 'SELECT kind_id FROM anwesenheit')) === '[[901]]', JSON.stringify(werte(d, 'SELECT kind_id FROM anwesenheit')));
+    ok('zweite Stufe: die Anwesenheit des verwaisten Kindes ist mit weg, die des anderen bleibt',
+      JSON.stringify(werte(d, 'SELECT kind_id FROM anwesenheit')) === '[[901]]', JSON.stringify(werte(d, 'SELECT kind_id FROM anwesenheit')));
+    ok('Bezugsperson ohne Familie weg — die mit Familie bleibt, auch wenn ihr Zugang fehlt (sie darf ja weiter abholen)',
+      JSON.stringify(werte(d, 'SELECT familie_id, name FROM bezugspersonen ORDER BY id')) === '[[900,"Oma Bleibt"],[900,"Onkel ohne Zugang"]]', JSON.stringify(werte(d, 'SELECT familie_id, name FROM bezugspersonen')));
     ok('Tagesnotiz und Vorrats-Bitte ohne Kind weg', eins(d, 'SELECT COUNT(*) FROM tagesnotizen') === 0 && eins(d, 'SELECT COUNT(*) FROM vorrat') === 0);
     ok('Nachricht ohne Familie weg, die mit Familie bleibt', JSON.stringify(werte(d, 'SELECT text FROM nachrichten')) === '[["Faden mit Familie"]]');
     ok('Zusage ohne Termin, Freigabe ohne Notiz, Merker und Schalter ohne Konto weg — der Merker des Admins bleibt',
@@ -147,7 +149,8 @@ function starteInit(dbPfad, nachher) {
     const w2 = reste.nachLoeschen(wrap(d), 'familien');
     ok('nachLoeschen(familien): das verwaiste Kind UND, was an ihm hing (zweite Stufe) — nichts vom Konto',
       eins(d, 'SELECT COUNT(*) FROM kinder WHERE id = 902') === 0 && eins(d, 'SELECT COUNT(*) FROM anwesenheit WHERE kind_id = 902') === 0
-        && eins(d, 'SELECT COUNT(*) FROM kind_kontakte WHERE kind_id = 902') === 0 && eins(d, 'SELECT COUNT(*) FROM user_seen WHERE user_id = 777') === 1, JSON.stringify(w2));
+        && eins(d, 'SELECT COUNT(*) FROM bezugspersonen WHERE familie_id = 999') === 0 && eins(d, 'SELECT COUNT(*) FROM bezugspersonen') === 2
+        && eins(d, 'SELECT COUNT(*) FROM user_seen WHERE user_id = 777') === 1, JSON.stringify(w2));
     const w3 = reste.nachLoeschen(wrap(d), 'users');
     ok('nachLoeschen(users): alles am fehlenden Konto — seine Notiz (Inhalt) bleibt',
       eins(d, 'SELECT COUNT(*) FROM user_seen WHERE user_id = 777') === 0 && eins(d, 'SELECT COUNT(*) FROM push_prefs WHERE user_id = 777') === 0
@@ -224,7 +227,7 @@ function starteInit(dbPfad, nachher) {
       kind[k] = nr(await req('POST', '/api/kinder', admin, { familie_id: fam[k], vorname, nachname: name.split(' ')[1], geburtsdatum: '2024-02-02' }), 'kind');
       eltern_[k] = (await req('POST', '/api/users', admin, { username: user, password: 'Test1234!', name: 'Eltern ' + name, role: 'eltern', familie_id: fam[k] })).body.user.id;
       t[k] = await tok(user, 'Test1234!');
-      await req('PUT', `/api/kinder/${kind[k]}/kontakte`, admin, { kontakte: [{ name: 'Oma ' + vorname, telefon: '0000 1', abholberechtigt: true }] });
+      await req('POST', `/api/familien/${fam[k]}/bezugspersonen`, admin, { name: 'Oma ' + vorname, telefon: '0000 1', abholen: true });
       await req('PUT', `/api/tag/${kind[k]}`, admin, { gebracht: '08:00', abgeholt: '14:00' });
       await req('PUT', `/api/tagesnotizen/${kind[k]}/${heute}`, admin, { essen: 'gut', text: 'Schöner Tag' });
       await req('POST', '/api/vorrat', admin, { text: 'Windeln', kind_ids: [kind[k]] });
@@ -233,6 +236,7 @@ function starteInit(dbPfad, nachher) {
       await req('POST', `/api/nachrichten/${fam[k]}`, t[k], { text: 'Hallo von ' + name });
       await req('GET', `/api/nachrichten/${fam[k]}`, admin);   // gelesen-Merker des Teams
     }
+    const pate = nr(await req('POST', `/api/familien/${fam.b}/bezugspersonen`, admin, { beziehung: 'Pate', konto_id: eltern_.a, abholen: true }), 'bezugsperson');
     const zweitesKind = nr(await req('POST', '/api/kinder', admin, { familie_id: fam.b, vorname: 'Ernst', geburtsdatum: '2024-03-03' }), 'kind');
     await req('PUT', `/api/tag/${zweitesKind}`, admin, { gebracht: '08:10' });
     await req('POST', '/api/vorrat', admin, { text: 'Hausschuhe', kind_ids: [zweitesKind] });
@@ -269,7 +273,7 @@ function starteInit(dbPfad, nachher) {
     ok('ein einzelnes Kind endgültig löschen', (await req('DELETE', `/api/papierkorb/kind/${zweitesKind}`, admin)).status === 200);
     await req('DELETE', `/api/familien/${fam.a}`, admin);
     const famWeg = await req('DELETE', `/api/papierkorb/familie/${fam.a}`, admin);
-    ok('eine Familie endgültig löschen — samt Kind und Elternkonto', famWeg.status === 200, JSON.stringify(famWeg.body));
+    ok('eine Familie endgültig löschen — samt Kind; ihr Elternkonto bleibt als Zugang ohne Familie', famWeg.status === 200, JSON.stringify(famWeg.body));
     await req('POST', `/api/users/${olaf}/deactivate`, admin, {});
     const hart = await req('DELETE', `/api/users/${olaf}`, admin);
     ok('ein Teamkonto endgültig löschen', hart.status === 200, JSON.stringify(hart.body));
@@ -280,14 +284,20 @@ function starteInit(dbPfad, nachher) {
     const ohne = (a) => eins(d, `SELECT COUNT(*) FROM ${a.tabelle} WHERE ${a.spalte} IS NOT NULL AND ${a.spalte} NOT IN (SELECT id FROM ${a.auf})`);
     const reste_ = reste.ANHAENGSEL.map(a => ({ k: `${a.tabelle}.${a.spalte}`, n: ohne(a) })).filter(x => x.n);
     ok('nirgends ein Anhängsel ohne Gegenstück', reste_.length === 0, JSON.stringify(reste_));
-    ok('von Familie Geht ist nichts mehr da: Familie, Kind, Elternkonto',
+    ok('von Familie Geht ist nichts mehr da: Familie, Kind, Bezugspersonen',
       eins(d, 'SELECT COUNT(*) FROM familien WHERE id = ?', [fam.a]) === 0 && eins(d, 'SELECT COUNT(*) FROM kinder WHERE id = ?', [kind.a]) === 0
-        && eins(d, 'SELECT COUNT(*) FROM users WHERE id = ?', [eltern_.a]) === 0);
-    const amKindA = ['kind_kontakte', 'kind_abwesenheit', 'abholungen', 'anwesenheit', 'tagesnotizen', 'vorrat'].map(tb => [tb, eins(d, `SELECT COUNT(*) FROM ${tb} WHERE kind_id = ?`, [kind.a])]);
-    ok('… und nichts, was über ihr Kind geführt wurde (Kontakte, Abwesenheit, Abholung, Anwesenheit, Tagesnotiz, Vorrat)', amKindA.every(x => x[1] === 0), JSON.stringify(amKindA));
+        && eins(d, 'SELECT COUNT(*) FROM bezugspersonen WHERE familie_id = ?', [fam.a]) === 0);
+    // Alex, 15.12.2026: Die Zugänge bleiben — ohne Familie. Dieser hier ist außerdem Pate bei Familie Bleibt: Die Verbindung steht weiter.
+    ok('ihr Elternkonto BLEIBT, gehört aber zu keiner Familie mehr — seine Verbindung als Pate der anderen Familie steht weiter',
+      JSON.stringify(werte(d, 'SELECT familie_id FROM users WHERE id = ?', [eltern_.a])) === '[[null]]'
+        && JSON.stringify(werte(d, 'SELECT familie_id, user_id FROM bezugspersonen WHERE id = ?', [pate])) === JSON.stringify([[fam.b, eltern_.a]]),
+      JSON.stringify(werte(d, 'SELECT id, familie_id FROM users WHERE id = ?', [eltern_.a])));
+    const amKindA = ['kind_abwesenheit', 'abholungen', 'anwesenheit', 'tagesnotizen', 'vorrat'].map(tb => [tb, eins(d, `SELECT COUNT(*) FROM ${tb} WHERE kind_id = ?`, [kind.a])]);
+    ok('… und nichts, was über ihr Kind geführt wurde (Abwesenheit, Abholung, Anwesenheit, Tagesnotiz, Vorrat)', amKindA.every(x => x[1] === 0), JSON.stringify(amKindA));
     ok('… ihr Nachrichten-Faden und ihre Zusage zum Laternenfest sind weg',
       eins(d, 'SELECT COUNT(*) FROM nachrichten WHERE familie_id = ?', [fam.a]) === 0 && eins(d, 'SELECT COUNT(*) FROM termin_zusagen WHERE familie_id = ?', [fam.a]) === 0);
-    const amKindB = ['kind_kontakte', 'kind_abwesenheit', 'abholungen', 'anwesenheit', 'tagesnotizen', 'vorrat'].map(tb => [tb, eins(d, `SELECT COUNT(*) FROM ${tb} WHERE kind_id = ?`, [kind.b])]);
+    const amKindB = ['kind_abwesenheit', 'abholungen', 'anwesenheit', 'tagesnotizen', 'vorrat'].map(tb => [tb, eins(d, `SELECT COUNT(*) FROM ${tb} WHERE kind_id = ?`, [kind.b])]);
+    amKindB.push(['bezugspersonen', eins(d, 'SELECT COUNT(*) FROM bezugspersonen WHERE familie_id = ?', [fam.b]) - 1]);   // die Oma und der Pate
     ok('Familie Bleibt ist unberührt: Kind, Elternkonto und alles über das Kind stehen',
       eins(d, 'SELECT COUNT(*) FROM kinder WHERE id = ?', [kind.b]) === 1 && eins(d, 'SELECT COUNT(*) FROM users WHERE id = ?', [eltern_.b]) === 1 && amKindB.every(x => x[1] === 1)
         && eins(d, 'SELECT COUNT(*) FROM nachrichten WHERE familie_id = ?', [fam.b]) === 1 && eins(d, 'SELECT COUNT(*) FROM termin_zusagen WHERE familie_id = ? AND termin_id = ?', [fam.b, terminBleibt]) === 1, JSON.stringify(amKindB));
@@ -297,7 +307,8 @@ function starteInit(dbPfad, nachher) {
     ok('der gelöschte Termin hat Zusagen und Mitbringliste mitgenommen, der andere seine behalten',
       eins(d, 'SELECT COUNT(*) FROM termin_zusagen WHERE termin_id = ?', [termin]) === 0 && eins(d, 'SELECT COUNT(*) FROM termin_beitraege WHERE termin_id = ?', [termin]) === 0
         && eins(d, 'SELECT COUNT(*) FROM termine WHERE id = ?', [terminBleibt]) === 1);
-    ok('der gelöschte Aushang hat seine Lesevermerke mitgenommen; am anderen steht noch der von Familie Bleibt',
+    // Das Elternkonto der gelöschten Familie bleibt zwar — seine Bestätigung galt aber für DIESE Familie und geht mit ihr
+    ok('der gelöschte Aushang hat seine Lesevermerke mitgenommen; am anderen steht nur noch der von Familie Bleibt',
       eins(d, 'SELECT COUNT(*) FROM bulletin_gelesen WHERE entry_id = ?', [aushang]) === 0
         && JSON.stringify(werte(d, 'SELECT user_id FROM bulletin_gelesen WHERE entry_id = ? AND bestaetigt_am IS NOT NULL', [aushangBleibt])) === JSON.stringify([[eltern_.b]]),
       JSON.stringify(werte(d, 'SELECT entry_id, user_id FROM bulletin_gelesen')));

@@ -73,20 +73,41 @@
   const audit = t.db().prepare("SELECT details FROM audit_logs WHERE action = 'kind_geaendert' ORDER BY id DESC LIMIT 1").get();
   t.ok('Protokoll: „Allergien geändert" ohne Inhalt', /Allergien geändert/.test(audit.details) && !/Kuhmilch/.test(audit.details), audit.details);
 
-  t.abschnitt('Kontakte (Abholberechtigte, Notfall)');
-  r = await t.req('PUT', `/api/kinder/${emma.id}/kontakte`, sommer.token, { kontakte: [
-    { name: 'Oma Helga', beziehung: 'Oma', telefon: '0171 2345678', abholberechtigt: true, notfall: true },
-    { name: 'Tante Rita', beziehung: 'Tante', abholberechtigt: false }] });
-  t.ok('Eltern pflegen Kontakte → 200', r.status === 200 && r.body.kind.kontakte.length === 2, r.body);
-  await t.meldungAn('Kontakte geändert: Meldung an die Betreuung', ['bea', 'leitung', 'pia']);
-  r = await t.req('PUT', `/api/kinder/${emma.id}/kontakte`, sommer.token, { kontakte: [{ name: '' }] });
-  t.ok('Kontakt ohne Namen → 400', r.status === 400);
-  r = await t.req('PUT', `/api/kinder/${emma.id}/kontakte`, winter.token, { kontakte: [] });
+  t.abschnitt('Bezugspersonen der Familie (Abholberechtigte, Notfall) — die Eltern pflegen sie selbst');
+  r = await t.req('POST', `/api/familien/${fid}/bezugspersonen`, sommer.token, { name: 'Oma Helga', beziehung: 'Oma', telefon: '0171 2345678', abholen: true, notfall: true });
+  t.ok('Eltern tragen eine Bezugsperson ein → 201', r.status === 201 && r.body.bezugsperson.name === 'Oma Helga' && r.body.bezugsperson.abholen === true && r.body.bezugsperson.notfall === true, r.body);
+  const oma = r.body.bezugsperson;
+  await t.meldungAn('Bezugsperson eingetragen: Meldung an die Betreuung', ['bea', 'leitung', 'pia']);
+  r = await t.req('POST', `/api/familien/${fid}/bezugspersonen`, sommer.token, { name: 'Tante Rita', beziehung: 'Tante', abholen: false });
+  t.ok('zweite Person, darf NICHT abholen', r.status === 201 && r.body.bezugsperson.abholen === false, r.body);
+  await t.gemeldet();
+  r = await t.req('GET', `/api/kinder/${emma.id}`, sommer.token);
+  t.ok('am Steckbrief stehen beide — für jedes Kind der Familie dieselben', r.body.kind.bezugspersonen.length === 2, r.body.kind.bezugspersonen);
+  r = await t.req('GET', `/api/kinder/${paul.id}`, sommer.token);
+  t.ok('… auch beim Geschwisterkind', r.body.kind.bezugspersonen.length === 2);
+  r = await t.req('POST', `/api/familien/${fid}/bezugspersonen`, sommer.token, { name: '' });
+  t.ok('ohne Namen → 400', r.status === 400);
+  r = await t.req('POST', `/api/familien/${fid}/bezugspersonen`, winter.token, { name: 'Eindringling' });
   t.ok('fremde Familie → 404', r.status === 404);
-  r = await t.req('PUT', `/api/kinder/${emma.id}/kontakte`, betreuer.token, { kontakte: [] });
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, winter.token, { name: 'Umbenannt' });
+  t.ok('fremde Bezugsperson ändern → 404', r.status === 404);
+  r = await t.req('POST', `/api/familien/${fid}/bezugspersonen`, betreuer.token, { name: 'Onkel' });
   t.ok('Betreuer ohne Recht → 403', r.status === 403);
-  const kontaktAudit = t.db().prepare("SELECT details FROM audit_logs WHERE action = 'kind_kontakte' ORDER BY id DESC LIMIT 1").get();
-  t.ok('Protokoll nennt die Abholberechtigten, keine Telefonnummer', /Oma Helga/.test(kontaktAudit.details) && !/0171/.test(kontaktAudit.details), kontaktAudit.details);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, sommer.token, { abholen: false, rechte: { nachrichten: true, melden: true } });
+  t.ok('Eltern nehmen „darf abholen" weg → 200', r.status === 200 && r.body.bezugsperson.abholen === false, r.body);
+  t.ok('… die Rechte am Zugang vergeben aber NICHT die Eltern (nur das Team)', r.body.bezugsperson.rechte.nachrichten === false && r.body.bezugsperson.rechte.melden === false, r.body.bezugsperson.rechte);
+  g = await t.meldungAn('geändert: Meldung an die Betreuung', ['bea', 'leitung', 'pia']);
+  t.ok('Meldung sagt, WAS sich geändert hat — ohne Telefonnummer', /darf nicht mehr abholen/.test(g.meldungen[0].body) && !/0171/.test(JSON.stringify(g.meldungen)), g.meldungen[0]);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, sommer.token, { abholen: false });
+  t.ok('unverändert speichern → unchanged, keine Meldung', r.body.unchanged === true);
+  await t.meldungAn('… wirklich keine', []);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, pflegerin.token, { abholen: true, rechte: { tagesnotiz: true } });
+  t.ok('das Team (mit Recht „Familien") setzt Rechte', r.status === 200 && r.body.bezugsperson.rechte.tagesnotiz === true && r.body.bezugsperson.abholen === true, r.body);
+  await t.meldungAn('ändert das Team selbst, meldet sich niemand etwas', []);
+  const bezugAudit = t.db().prepare("SELECT action, details FROM audit_logs WHERE action LIKE 'bezugsperson_%' ORDER BY id").all();
+  t.ok('Protokoll: eingetragen + geändert, mit Namen, ohne Telefonnummer', bezugAudit.length === 4 && /Oma Helga/.test(bezugAudit[0].details) && /darf abholen/.test(bezugAudit[0].details) && !/0171/.test(JSON.stringify(bezugAudit)), bezugAudit);
+  r = await t.req('DELETE', `/api/familien/bezugspersonen/${oma.id}`, winter.token);
+  t.ok('fremde Bezugsperson entfernen → 404', r.status === 404);
 
   t.abschnitt('Papierkorb: Kind');
   r = await t.req('DELETE', `/api/kinder/${paul.id}`, betreuer.token);
@@ -131,15 +152,27 @@
   r = await t.req('DELETE', `/api/papierkorb/familie/${fid}`, t.leitung);
   t.ok('Leitung darf nicht endgültig löschen → 403', r.status === 403);
   r = await t.req('GET', `/api/papierkorb/familie/${fid}/vorschau`, t.admin);
-  t.ok('Vorschau zählt, was mitgeht', r.status === 200 && r.body.geht.kinder === 2 && r.body.geht.konten === 1 && r.body.geht.nachrichten === 1 && r.body.geht.anwesenheit === 1, r.body);
+  t.ok('Vorschau zählt, was mitgeht — und dass der Zugang BLEIBT', r.status === 200 && r.body.geht.kinder === 2 && r.body.geht.bezugspersonen === 2 && r.body.geht.nachrichten === 1 && r.body.geht.anwesenheit === 1
+    && r.body.geht.konten === undefined && r.body.zugaenge_bleiben === 1, r.body);
   r = await t.req('DELETE', `/api/papierkorb/familie/${fid}`, t.admin);
   t.ok('Admin löscht endgültig → 200', r.status === 200, r.body);
   const db = t.db();
   const rest = (sql, ...p) => db.prepare(sql).get(...p).n;
   t.ok('Kinder weg', rest('SELECT COUNT(*) AS n FROM kinder WHERE familie_id = ?', fid) === 0);
-  t.ok('Kontakte, Anwesenheit weg', rest('SELECT COUNT(*) AS n FROM kind_kontakte WHERE kind_id = ?', emma.id) === 0 && rest('SELECT COUNT(*) AS n FROM anwesenheit WHERE kind_id = ?', emma.id) === 0);
+  t.ok('Bezugspersonen, Anwesenheit weg', rest('SELECT COUNT(*) AS n FROM bezugspersonen WHERE familie_id = ?', fid) === 0 && rest('SELECT COUNT(*) AS n FROM anwesenheit WHERE kind_id = ?', emma.id) === 0);
   t.ok('Nachrichten-Faden weg', rest('SELECT COUNT(*) AS n FROM nachrichten WHERE familie_id = ?', fid) === 0);
-  t.ok('Elternkonto weg (samt Push-Gerät)', rest("SELECT COUNT(*) AS n FROM users WHERE username = 'mama.sommer'") === 0 && rest("SELECT COUNT(*) AS n FROM push_subscriptions WHERE endpoint = 'sub://mama.sommer'") === 0);
+  // Alex, 15.12.2026: Die Konten bleiben — sie gehören danach nur zu keiner Familie mehr und lassen sich neu zuordnen.
+  const mama = db.prepare("SELECT id, familie_id, active FROM users WHERE username = 'mama.sommer'").get();
+  t.ok('das Elternkonto BLEIBT — ohne Familie', !!mama && mama.familie_id === null, mama);
+  r = await t.req('POST', '/api/auth/login', null, { username: 'mama.sommer', password: t.PASSWORT });
+  t.ok('… anmelden kann es sich so nicht (es ruht)', r.status === 403, r.body);
+  r = await t.req('GET', '/api/users', t.leitung);
+  const zeile = r.body.users.find(u => u.username === 'mama.sommer');
+  t.ok('… und steht in der Kontenliste als „ohne Familie"', zeile && zeile.ohne_familie === true && zeile.verbindungen.length === 0, zeile);
+  r = await t.req('PUT', `/api/users/${mama.id}`, t.leitung, { familie_id: fid2 });
+  t.ok('die Leitung ordnet es einer anderen Familie zu → 200', r.status === 200, r.body);
+  r = await t.req('POST', '/api/auth/login', null, { username: 'mama.sommer', password: t.PASSWORT });
+  t.ok('… dann geht die Anmeldung wieder — mit demselben Passwort', r.status === 200 && r.body.user.ist_eltern === true, r.body);
   t.ok('die andere Familie ist unberührt', rest('SELECT COUNT(*) AS n FROM familien WHERE id = ?', fid2) === 1 && rest("SELECT COUNT(*) AS n FROM users WHERE username = 'papa.winter'") === 1);
   t.ok('Aufräumer findet danach nichts Liegengebliebenes', require('../reste').aufraeumen(db, 'Test').length === 0);
 

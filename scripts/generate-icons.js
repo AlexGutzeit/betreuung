@@ -20,6 +20,7 @@ const ZEICHEN = {
   'cat-nachrichten': '<path d="M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10l-5 4.500V17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>',
   'cat-termine': '<path fill-rule="evenodd" d="M7 2h2v2h6V2h2v2h2a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2V2zm-2 8v9h14v-9H5zm2 2h4v4H7v-4z"/>',
   'cat-absences': '<path d="M9 3h6v6h6v6h-6v6H9v-6H3V9h6V3z"/>',
+  'cat-abholen': '<path fill-rule="evenodd" d="M6.200 5h11.600a2 2 0 0 1 1.900 1.400L21.500 12a2 2 0 0 1 .500 1.300V19a1 1 0 0 1-1 1h-1.500a1 1 0 0 1-1-1v-1h-13v1a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1v-5.700A2 2 0 0 1 2.500 12l1.800-5.600A2 2 0 0 1 6.200 5zm.300 2L5 11.500h14L17.500 7h-11zM6 13.500a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3zm12 0a1.500 1.500 0 1 0 0 3 1.500 1.500 0 0 0 0-3z"/>',
   'cat-vorrat': '<path fill-rule="evenodd" d="M8 7V6a4 4 0 0 1 8 0v1h3a1 1 0 0 1 1 1.100l-1 12a1 1 0 0 1-1 .900H6a1 1 0 0 1-1-.900l-1-12A1 1 0 0 1 5 7h3zm2 0h4V6a2 2 0 0 0-4 0v1z"/>',
   'cat-tagesnotiz': '<path fill-rule="evenodd" d="M6 2h11a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zm2 5v2h8V7H8zm0 4v2h8v-2H8zm0 4v2h5v-2H8z"/>',
   'cat-notes': '<path d="M16.800 2.600a2 2 0 0 1 2.800 0l1.800 1.800a2 2 0 0 1 0 2.800L8.500 20.100 3 21l.900-5.500L16.800 2.600z"/>',

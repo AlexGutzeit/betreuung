@@ -29,7 +29,7 @@ router.get('/', authenticate, rechte.nurLeitung, (req, res) => {
     familien: db.prepare('SELECT * FROM familien WHERE deleted_at IS NOT NULL ORDER BY deleted_at DESC').all().map(f => ({
       id: f.id, name: f.name, deleted_at: f.deleted_at, von: wer(db, f.deleted_by),
       kinder: db.prepare('SELECT vorname FROM kinder WHERE familie_id = ?').all(f.id).map(k => k.vorname),
-      konten: db.prepare("SELECT COUNT(*) AS n FROM users WHERE familie_id = ? AND role = 'eltern'").get(f.id).n })),
+      konten: kontoLoeschen.familieZugaenge(db, f.id) })),
     // Kinder, die EINZELN gelöscht wurden (ihre Familie läuft noch)
     kinder: db.prepare(`SELECT k.*, f.name AS familie FROM kinder k JOIN familien f ON f.id = k.familie_id
       WHERE k.deleted_at IS NOT NULL AND f.deleted_at IS NULL ORDER BY k.deleted_at DESC`).all()
@@ -81,7 +81,7 @@ router.post('/:art/:id/wiederherstellen', authenticate, rechte.nurLeitung, (req,
 router.get('/:art/:id/vorschau', authenticate, rechte.nur(u => u.role === 'admin'), (req, res) => {
   const db = getDb();
   const e = geloescht(db, req, res); if (!e) return;
-  if (req.params.art === 'familie') return res.json({ name: e.art.name(e.z), geht: kontoLoeschen.familieVorschau(db, e.z.id) });
+  if (req.params.art === 'familie') return res.json({ name: e.art.name(e.z), geht: kontoLoeschen.familieVorschau(db, e.z.id), zugaenge_bleiben: kontoLoeschen.familieZugaenge(db, e.z.id) });
   if (req.params.art === 'kind') return res.json({ name: e.art.name(e.z), geht: kontoLoeschen.kindVorschau(db, e.z.id) });
   res.json({ name: e.art.name(e.z), geht: {} });
 });
@@ -93,9 +93,7 @@ router.delete('/:art/:id', authenticate, rechte.nur(u => u.role === 'admin'), (r
   if (req.params.art === 'familie') {
     let weg;
     db.transaction(() => { weg = kontoLoeschen.familieEntfernen(db, e.z.id); })();
-    for (const id of weg.konten) kontoLoeschen.profilbildWeg(id);
-    try { const live = require('../notizen-live'); for (const id of weg.notizen) live.zugriffAbgleichen(id); } catch (_) {}
-    zahlen = weg.zahlen;
+    zahlen = { ...weg.zahlen, zugaenge_bleiben: weg.zugaenge };
   } else if (req.params.art === 'kind') {
     db.transaction(() => { zahlen = kontoLoeschen.kindEntfernen(db, e.z.id); })();
   } else {

@@ -23,7 +23,9 @@ const b = require('../betreuung');
 
 const router = express.Router();
 const ROLLEN = ['betreuer', 'leitung', 'admin', 'eltern'];
-const ROLLEN_NAMEN = { admin: 'Administrator', leitung: 'Leitung', betreuer: 'Betreuer/in', eltern: 'Eltern' };
+// „eltern" ist die Rolle der ganzen Familienseite: Eltern UND Bezugspersonen. Was ein solches Konto in welcher
+// Familie ist, steht in seinen Verbindungen (rechte.js) — die Anzeige nennt es dort genauer.
+const ROLLEN_NAMEN = { admin: 'Administrator', leitung: 'Leitung', betreuer: 'Betreuer/in', eltern: 'Eltern / Bezugsperson' };
 const RECHTE = rechte.EINZELRECHTE.map(([spalte]) => spalte);
 const AUSGABE = `id, username, name, role, familie_id, ${RECHTE.join(', ')}, passwort_selbst, COALESCE(active, 1) AS active, deactivated_at, created_at`;
 const audit = (req, action, details) => logAudit(getDb(), { userId: req.user.id, username: req.user.username, action, details, ip: req.ip });
@@ -64,7 +66,13 @@ const darfKontenSehen = (u) => rechte.istLeitung(u) || rechte.darfKinder(u);
 function kontoAusgeben(db, u) {
   const aus = { ...u, zwei_faktor: zweiFaktor.eingerichtet(db, u.id) };
   for (const r of RECHTE) aus[r] = !!u[r];
-  if (u.role === 'eltern') aus.familie = (db.prepare('SELECT name FROM familien WHERE id = ?').get(u.familie_id) || {}).name || null;
+  if (u.role === 'eltern') {
+    aus.familie = (db.prepare('SELECT name FROM familien WHERE id = ?').get(u.familie_id) || {}).name || null;
+    // Alle Verbindungen zu laufenden Familien: Eltern der einen, Bezugsperson anderer. Ohne eine einzige ruht das Konto.
+    aus.verbindungen = rechte.verbindungen(db, { id: u.id, role: u.role, familie_id: u.familie_id })
+      .map(v => ({ familie_id: v.familie_id, familie: v.familie, art: v.art, bezug_id: v.bezug_id }));
+    aus.ohne_familie = aus.verbindungen.length === 0;
+  }
   return aus;
 }
 
@@ -82,8 +90,15 @@ router.get('/meine-stammdaten', authenticate, (req, res) => {
   const u = db.prepare(`SELECT ${AUSGABE} FROM users WHERE id = ?`).get(req.user.id);
   const aus = { username: u.username, name: u.name, rolle: ROLLEN_NAMEN[u.role] || u.role, seit: u.created_at, passwort_selbst: !!u.passwort_selbst };
   if (u.role === 'eltern') {
-    aus.familie = (db.prepare('SELECT name FROM familien WHERE id = ?').get(u.familie_id) || {}).name || null;
-    aus.kinder = rechte.kinderVon(db, req.user).map(k => b.kindName(k));
+    const kinder = rechte.kinderVon(db, req.user);
+    const verb = rechte.verbindungen(db, req.user);
+    const eltern = verb.find(v => v.art === 'eltern');
+    aus.rolle = eltern ? (verb.length > 1 ? 'Eltern, dazu Bezugsperson' : 'Eltern') : 'Bezugsperson';
+    aus.familie = eltern ? eltern.familie : null;
+    aus.kinder = kinder.map(k => b.kindName(k));
+    // Je Familie: als was, für welche Kinder, und (als Bezugsperson) mit welchen Rechten
+    aus.verbindungen = verb.map(v => ({ familie: v.familie, art: v.art, kinder: kinder.filter(k => k.familie_id === v.familie_id).map(k => k.vorname),
+      rechte: v.art === 'bezug' ? rechte.BEZUG_RECHTE.filter(([recht]) => v.rechte[recht]).map(([, , text]) => text) : null }));
   } else if (u.role === 'betreuer') {
     aus.rechte = rechte.EINZELRECHTE.filter(([spalte]) => u[spalte]).map(([, name]) => name);
   }
@@ -109,22 +124,30 @@ router.get('/meine-daten', authenticate, (req, res) => {
     gelesene_aushaenge: alle('SELECT entry_id, gelesen_am, bestaetigt_am FROM bulletin_gelesen WHERE user_id = ?', uid),
   };
   if (rechte.istEltern(req.user)) {
-    const kinder = rechte.kinderVon(db, req.user);
-    const fid = req.user.familie_id;
-    aus.familie = eine('SELECT name, created_at FROM familien WHERE id = ?', fid);
+    // Die Daten der Kinder gehören zur Auskunft der ELTERN. Wer nur Bezugsperson ist, bekommt zu der Familie,
+    // was über IHN gespeichert ist (sein Eintrag, seine Rechte, was er übernommen hat) — nicht den Steckbrief des Kindes.
+    const fid = rechte.elternFamilien(db, req.user)[0] || null;
+    const kinder = fid ? rechte.kinderVon(db, req.user).filter(k => k.familie_id === fid) : [];
+    aus.familie = fid ? eine('SELECT name, created_at FROM familien WHERE id = ?', fid) : null;
     aus.kinder = kinder.map(k => ({
       steckbrief: { vorname: k.vorname, nachname: k.nachname, geburtsdatum: k.geburtsdatum, betreuung_von: k.betreuung_von, betreuung_bis: k.betreuung_bis,
         zeiten: b.zeitenLesen(k.zeiten), allergien: k.allergien, hinweise: k.hinweise, arzt: k.arzt, einwilligungen: k.einwilligungen },
-      kontakte: alle('SELECT name, beziehung, telefon, abholberechtigt, notfall, notiz FROM kind_kontakte WHERE kind_id = ?', k.id),
       abwesenheiten: alle('SELECT art, von, bis, kommentar, created_at FROM kind_abwesenheit WHERE kind_id = ? AND deleted_at IS NULL ORDER BY von', k.id),
       anwesenheit: alle('SELECT datum, gebracht, abgeholt, abgeholt_von, notiz FROM anwesenheit WHERE kind_id = ? ORDER BY datum', k.id),
       tagesnotizen: alle('SELECT datum, essen, schlaf_von, schlaf_bis, stimmung, text FROM tagesnotizen WHERE kind_id = ? ORDER BY datum', k.id),
-      abholmeldungen: alle('SELECT datum, wer, uhrzeit, kommentar FROM abholungen WHERE kind_id = ? ORDER BY datum', k.id),
+      abholmeldungen: alle('SELECT datum, wer, uhrzeit, kommentar, status FROM abholungen WHERE kind_id = ? ORDER BY datum', k.id),
       vorrat: alle('SELECT text, status, created_at, gebracht_am, erledigt_am FROM vorrat WHERE kind_id = ? ORDER BY created_at', k.id),
     }));
-    aus.nachrichten = alle('SELECT von_name, vom_team, text, created_at FROM nachrichten WHERE familie_id = ? AND deleted_at IS NULL ORDER BY id', fid);
-    aus.zusagen = alle('SELECT t.titel, t.datum, z.antwort, z.personen, z.kommentar FROM termin_zusagen z JOIN termine t ON t.id = z.termin_id WHERE z.familie_id = ?', fid);
-    aus.mitbring_eintraege = alle('SELECT t.titel, t.datum, x.text FROM termin_beitraege x JOIN termine t ON t.id = x.termin_id WHERE x.familie_id = ?', fid);
+    if (fid) {
+      aus.bezugspersonen_der_familie = alle('SELECT name, beziehung, telefon, abholen, notfall, notiz FROM bezugspersonen WHERE familie_id = ? ORDER BY id', fid);
+      aus.nachrichten = alle('SELECT von_name, vom_team, text, created_at FROM nachrichten WHERE familie_id = ? AND deleted_at IS NULL ORDER BY id', fid);
+      aus.zusagen = alle('SELECT t.titel, t.datum, z.antwort, z.personen, z.kommentar FROM termin_zusagen z JOIN termine t ON t.id = z.termin_id WHERE z.familie_id = ?', fid);
+      aus.mitbring_eintraege = alle('SELECT t.titel, t.datum, x.text FROM termin_beitraege x JOIN termine t ON t.id = x.termin_id WHERE x.familie_id = ?', fid);
+    }
+    aus.als_bezugsperson = alle(`SELECT f.name AS familie, b.name, b.beziehung, b.telefon, b.notiz, b.abholen, b.notfall, b.r_kalender, b.r_aushang, b.r_gesundheit, b.r_melden, b.r_nachrichten, b.r_tagesnotiz
+      FROM bezugspersonen b JOIN familien f ON f.id = b.familie_id WHERE b.user_id = ?`, uid);
+    aus.eigene_nachrichten = alle('SELECT text, created_at FROM nachrichten WHERE von_user = ? AND deleted_at IS NULL ORDER BY id', uid);
+    aus.uebernommene_abholungen = alle('SELECT datum, wer, uhrzeit, uebernommen_am FROM abholungen WHERE uebernommen_von = ? ORDER BY datum', uid);
   } else {
     // body_delta = dieselbe Notiz mit Formatierung (fett, Listen, Zeichnungen); das Binärdokument der Live-Bearbeitung bleibt draußen
     aus.notizen = alle('SELECT title, body, body_delta, created_at, updated_at FROM notes WHERE user_id = ?', uid);
@@ -166,18 +189,36 @@ function felder(db, req, alt) {
   for (const r of RECHTE) f[r] = (f.role === 'betreuer' && (e[r] !== undefined ? e[r] : (alt ? alt[r] : 0))) ? 1 : 0;
   // Die Rechte eines Betreuers vergibt die Leitung — nicht jemand, der selbst nur das Recht „Familien" hat.
   if (f.role !== 'eltern' && !rechte.istLeitung(req.user)) return { fehler: 'Keine Berechtigung', status: 403 };
+  // Familienseite: `familie_id` = die Familie, in der das Konto ELTERN ist (höchstens eine; null = in keiner).
+  // Beim Anlegen braucht es eine Verbindung — als Eltern (familie_id) oder als Bezugsperson (bezug_id).
   f.familie_id = null;
+  f.bezug_id = null;
   if (f.role === 'eltern') {
-    const fid = Number(e.familie_id !== undefined ? e.familie_id : (alt ? alt.familie_id : 0));
-    if (!db.prepare('SELECT 1 FROM familien WHERE id = ? AND deleted_at IS NULL').get(fid)) return { fehler: 'Bitte wähle die Familie, zu der das Konto gehört.' };
-    f.familie_id = fid;
+    const roh = e.familie_id !== undefined ? e.familie_id : (alt ? alt.familie_id : null);
+    if (roh !== null && roh !== '' && roh !== 0) {
+      const fid = Number(roh);
+      if (!db.prepare('SELECT 1 FROM familien WHERE id = ? AND deleted_at IS NULL').get(fid)) {
+        // Beim Ändern darf die bisherige Familie im Papierkorb liegen (das Konto ruht dann nur) — eine NEUE muss laufen
+        if (!(alt && alt.familie_id === fid && e.familie_id === undefined)) return { fehler: 'Bitte wähle die Familie, zu der das Konto gehört.' };
+      }
+      f.familie_id = fid;
+    }
+    if (!alt) {
+      if (e.bezug_id !== undefined && e.bezug_id !== null && e.bezug_id !== '') {
+        const z = db.prepare(`SELECT b.id, b.user_id FROM bezugspersonen b JOIN familien fa ON fa.id = b.familie_id WHERE b.id = ? AND fa.deleted_at IS NULL`).get(Number(e.bezug_id));
+        if (!z) return { fehler: 'Diese Bezugsperson gibt es nicht.' };
+        if (z.user_id) return { fehler: 'Diese Bezugsperson hat schon einen Zugang.' };
+        f.bezug_id = z.id;
+      }
+      if (!f.familie_id && !f.bezug_id) return { fehler: 'Bitte wähle die Familie, zu der das Konto gehört.' };
+    }
   }
   return f;
 }
 
 function auditText(f) {
   const teile = [`Benutzername: ${f.username}`, `Name: ${f.name}`, `Rolle: ${ROLLEN_NAMEN[f.role]}`];
-  if (f.role === 'eltern') teile.push(`Familie: ${f.familie_id}`);
+  if (f.role === 'eltern') teile.push(f.familie_id ? `Eltern in Familie ${f.familie_id}` : (f.bezug_id ? `Bezugsperson (Eintrag ${f.bezug_id})` : 'in keiner Familie Eltern'));
   if (f.role === 'betreuer') teile.push(`Rechte: ${rechte.EINZELRECHTE.filter(([s]) => f[s]).map(([, n]) => n).join(', ') || 'keine'}`);
   return teile.join(', ');
 }
@@ -201,8 +242,10 @@ router.post('/', authenticate, async (req, res) => {
   try {
     id = db.transaction(() => {
       if (db.prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE').get(f.username)) return null;
-      return db.prepare(`INSERT INTO users (username, password_hash, name, role, familie_id, ${RECHTE.join(', ')}) VALUES (?, ?, ?, ?, ?, ${RECHTE.map(() => '?').join(', ')})`)
+      const neu = db.prepare(`INSERT INTO users (username, password_hash, name, role, familie_id, ${RECHTE.join(', ')}) VALUES (?, ?, ?, ?, ?, ${RECHTE.map(() => '?').join(', ')})`)
         .run(f.username, hash, f.name, f.role, f.familie_id, ...RECHTE.map(r => f[r])).lastInsertRowid;
+      if (f.bezug_id) db.prepare('UPDATE bezugspersonen SET user_id = ? WHERE id = ? AND user_id IS NULL').run(neu, f.bezug_id);
+      return neu;
     })();
   } catch (e) { if (!/UNIQUE/.test(e.message)) throw e; }
   if (id === null) return res.status(409).json({ error: 'Benutzername bereits vergeben' });
@@ -237,6 +280,8 @@ router.put('/:id', authenticate, (req, res) => {
 
   db.prepare(`UPDATE users SET username = ?, name = ?, role = ?, familie_id = ?, ${RECHTE.map(r => `${r} = ?`).join(', ')} WHERE id = ?`)
     .run(f.username, f.name, f.role, f.familie_id, ...RECHTE.map(r => f[r]), alt.id);
+  // Andere Familie (oder keine mehr): Was dieses Konto für die alte bestätigt hat, gilt nicht für die neue
+  if (alt.role === 'eltern' && alt.familie_id && alt.familie_id !== f.familie_id) kontoLoeschen.familieVerlassen(db, alt.id);
   audit(req, 'user_update', `id=${alt.id} · ${vorher} → ${nachher}`);
   // Rolle oder Familie geändert: Offene Notizen neu prüfen (Notizen sind Sache des Teams)
   try { require('../notizen-live').alleAbgleichen(); } catch (_) {}

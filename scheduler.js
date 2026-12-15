@@ -25,6 +25,7 @@ function minutenLauf(db, jetzt) {
     const r = require('./routes/termine').erinnerungenPruefen(db, jetzt);
     return r.length;
   });
+  versuche('abholen', () => require('./routes/tag').abholanfragenErinnern(db, jetzt).length);
   versuche('notizen', () => {
     const r = require('./notiz-erinnerungen').faelligePruefen(db, jetzt);
     if (r.length) require('./sse').broadcast('notes');

@@ -131,7 +131,8 @@ async function terminAbsagen(t) {
 async function terminAnzeigen(id, neuZeichnen) {
   let t;
   try { t = (await api('GET', `/api/termine/${id}`)).termin; } catch (e) { toast(e.message, 'error'); return; }
-  const eltern = istEltern(), heute = heuteIso();
+  // `eltern`: darf für seine Familie antworten und eintragen. Wer nur Bezugsperson ist (`liest`), sieht den Stand.
+  const eltern = istElternteil(), liest = nurBezugsperson(), heute = heuteIso();
   const vorbei = (t.bis_datum || t.datum) < heute;
   const fristUm = t.zusage_bis && heute > t.zusage_bis;
   let geaendert = false;
@@ -139,6 +140,7 @@ async function terminAnzeigen(id, neuZeichnen) {
   const zusageHtml = () => {
     if (!t.zusage) return '';
     const z = t.zusagen;
+    if (liest) return `<div class="termin-block"><h4>Zusagen</h4><p class="push-hint">Bisher: ${z.ja} ${z.ja === 1 ? 'Familie hat' : 'Familien haben'} zugesagt${z.personen ? ` (${z.personen} Personen)` : ''}, ${z.nein} abgesagt. Zu- und absagen können die Eltern.</p></div>`;
     if (eltern) {
       const m = z.meine;
       return `<div class="termin-block"><h4>Kommt ihr?</h4>
@@ -162,13 +164,13 @@ async function terminAnzeigen(id, neuZeichnen) {
   };
   const beitragHtml = () => {
     if (t.nur_team || t.art === 'geschlossen') return '';
-    const darf = eltern ? !vorbei : darfTermine();
+    const darf = liest ? false : (eltern ? !vorbei : darfTermine());
     if (!t.beitraege.length && !darf) return '';
     return `<div class="termin-block"><h4>Wer bringt was?</h4>
       ${t.beitraege.length ? `<ul class="termin-beitraege">${t.beitraege.map(x => `<li>
         <span>${esc(x.text)}${x.vergeben ? ` <span class="marke ${x.meiner ? 'marke--gut' : ''}">${x.meiner ? 'bringen wir' : (x.familie ? esc(x.familie) : 'vergeben')}</span>` : ' <span class="marke marke--offen">noch frei</span>'}</span>
         <span>${eltern && !x.vergeben && !vorbei ? `<button type="button" class="btn btn-xs btn-primary" data-nehmen="${x.id}">Bringen wir</button>` : ''}
-          ${(eltern && x.meiner && !vorbei) || (!eltern && darfTermine()) ? `<button type="button" class="btn btn-xs btn-outline" data-weg="${x.id}" aria-label="${eltern ? 'Doch nicht' : 'Streichen'}">${eltern ? 'doch nicht' : '&#128465;'}</button>` : ''}</span></li>`).join('')}</ul>` : ''}
+          ${(eltern && x.meiner && !vorbei) || (!eltern && !liest && darfTermine()) ? `<button type="button" class="btn btn-xs btn-outline" data-weg="${x.id}" aria-label="${eltern ? 'Doch nicht' : 'Streichen'}">${eltern ? 'doch nicht' : '&#128465;'}</button>` : ''}</span></li>`).join('')}</ul>` : ''}
       ${darf ? `<div class="termin-beitrag-neu"><input type="text" class="form-control" id="tb-text" maxlength="120" placeholder="${eltern ? 'Wir bringen … (z. B. Nudelsalat)' : 'Posten vorgeben, z. B. Kuchen'}" autocomplete="off">
         <button type="button" class="btn btn-outline" id="tb-neu">${eltern ? 'Eintragen' : 'Vorgeben'}</button></div>` : ''}</div>`;
   };
@@ -247,7 +249,7 @@ async function renderKalender() {
         ${x.termine.map(t => `<button type="button" class="kal-zeile kal-zeile--${esc(t.art)}" data-termin="${t.id}">
           <span>${TERMIN_SYMBOL[t.art] || ''} <strong>${esc(t.titel)}</strong>${t.von_zeit && t.datum === tag ? ` · ${t.von_zeit}${t.bis_zeit ? '–' + t.bis_zeit : ''}` : ''}${t.bis_datum ? ` <span class="marke">${zeitraumKurz(t.datum, t.bis_datum)}</span>` : ''}${t.nur_team ? ' <span class="marke">nur Team</span>' : ''}${t.serie ? ' <span title="Serie">&#128257;</span>' : ''}</span>
           ${t.mitbringen.length ? `<span class="kal-zeile-mit">&#127890; ${t.mitbringen.map(esc).join(', ')}</span>` : ''}
-          ${t.zusage && t.zusagen ? `<span class="kal-zeile-mit">${istEltern() ? (t.zusagen.meine ? (t.zusagen.meine.antwort === 'ja' ? '&#10003; zugesagt' : '&#10007; abgesagt') : '<span class="marke marke--offen">bitte zu- oder absagen</span>') : `${t.zusagen.ja} ${t.zusagen.ja === 1 ? 'Zusage' : 'Zusagen'} · ${t.zusagen.offen.length} offen`}</span>` : ''}
+          ${t.zusage && t.zusagen ? `<span class="kal-zeile-mit">${istEltern() ? (t.zusagen.darf === false ? '' : (t.zusagen.meine ? (t.zusagen.meine.antwort === 'ja' ? '&#10003; zugesagt' : '&#10007; abgesagt') : '<span class="marke marke--offen">bitte zu- oder absagen</span>')) : `${t.zusagen.ja} ${t.zusagen.ja === 1 ? 'Zusage' : 'Zusagen'} · ${t.zusagen.offen.length} offen`}</span>` : ''}
         </button>`).join('')}
       </div></div>`);
   }

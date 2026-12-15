@@ -46,7 +46,9 @@ function wannText(t) {
 }
 
 // Wen ein Termin erreicht
-const empfaenger = (db, t) => (t.nur_team ? rechte.teamIds(db) : rechte.alleIds(db));
+const empfaenger = (db, t) => (t.nur_team ? rechte.teamIds(db) : rechte.alleIds(db, 'kalender'));
+// Zusagen und Mitbring-Listen führt die FAMILIE — also ihre Eltern. Wer nur Bezugsperson ist, liest mit.
+const elternFamilie = (db, user) => rechte.elternFamilien(db, user)[0] || null;
 
 // ── Ausgabe ───────────────────────────────────────────────────────────────────────────────────
 function zusagenStand(db, t, user, familien) {
@@ -59,20 +61,23 @@ function zusagenStand(db, t, user, familien) {
     stand.liste = alle.map(z => ({ familie_id: z.familie_id, familie: z.familie, antwort: z.antwort, personen: z.personen, kommentar: z.kommentar || '' }));
     stand.offen = familien.filter(f => !geantwortet.has(f.id)).map(f => ({ familie_id: f.id, familie: f.name }));
   } else {
-    const meine = alle.find(z => z.familie_id === user.familie_id);
+    const fid = elternFamilie(db, user);
+    const meine = fid ? alle.find(z => z.familie_id === fid) : null;
     stand.meine = meine ? { antwort: meine.antwort, personen: meine.personen, kommentar: meine.kommentar || '' } : null;
+    stand.darf = !!fid;   // nur Eltern antworten — die Oberfläche zeigt Bezugspersonen die Frage nicht
   }
   return stand;
 }
 
 function beitraege(db, t, user) {
   const team = rechte.istTeam(user);
+  const meineFamilie = team ? null : elternFamilie(db, user);
   return db.prepare(`SELECT x.id, x.text, x.familie_id, x.vom_team, f.name AS familie FROM termin_beitraege x
     LEFT JOIN familien f ON f.id = x.familie_id WHERE x.termin_id = ? ORDER BY x.id`).all(t.id)
     .map(x => ({ id: x.id, text: x.text, vom_team: !!x.vom_team, vergeben: !!x.familie_id,
-      meiner: !team && !!x.familie_id && x.familie_id === user.familie_id,
+      meiner: !team && !!x.familie_id && x.familie_id === meineFamilie,
       // Wer was mitbringt, sieht das Team — und jede Familie bei ihrem eigenen Posten
-      familie: (team || x.familie_id === user.familie_id) ? (x.familie || null) : null }));
+      familie: (team || (!!x.familie_id && x.familie_id === meineFamilie)) ? (x.familie || null) : null }));
 }
 
 function ausgeben(db, t, user, familien) {
@@ -384,7 +389,9 @@ function zusageZiel(db, req, res, t) {
   if (rechte.istEltern(req.user)) {
     if ((t.bis_datum || t.datum) < heute) { res.status(400).json({ error: 'Dieser Termin ist schon vorbei.' }); return null; }
     if (t.zusage_bis && heute > t.zusage_bis) { res.status(400).json({ error: `Die Frist ist am ${b.datumText(t.zusage_bis)} abgelaufen — bitte sprich die Betreuung an.` }); return null; }
-    return req.user.familie_id;
+    const fid = elternFamilie(db, req.user);
+    if (!fid) { res.status(403).json({ error: 'Zu- und absagen können nur die Eltern der Familie.' }); return null; }
+    return fid;
   }
   if (!rechte.darfTermine(req.user)) { res.status(403).json({ error: 'Keine Berechtigung' }); return null; }
   const f = db.prepare('SELECT id FROM familien WHERE id = ? AND deleted_at IS NULL').get(Number((req.body || {}).familie_id || req.query.familie_id));
@@ -430,11 +437,13 @@ router.post('/:id/beitraege', authenticate, (req, res) => {
   if (t.nur_team) return res.status(400).json({ error: 'Diesen Termin sehen die Eltern nicht.' });
   const team = rechte.istTeam(req.user);
   if (team && !rechte.darfTermine(req.user)) return res.status(403).json({ error: 'Keine Berechtigung' });
+  const fid = team ? null : elternFamilie(db, req.user);
+  if (!team && !fid) return res.status(403).json({ error: 'Eintragen können nur die Eltern der Familie.' });
   const text = b.text((req.body || {}).text, 120);
   if (!text) return res.status(400).json({ error: text === null ? 'Der Text ist zu lang (höchstens 120 Zeichen).' : 'Bitte gib an, was mitgebracht wird.' });
   if (db.prepare('SELECT COUNT(*) AS n FROM termin_beitraege WHERE termin_id = ?').get(t.id).n >= 60) return res.status(400).json({ error: 'Die Liste ist voll.' });
   db.prepare('INSERT INTO termin_beitraege (termin_id, text, familie_id, user_id, vom_team) VALUES (?, ?, ?, ?, ?)')
-    .run(t.id, text, team ? null : req.user.familie_id, req.user.id, team ? 1 : 0);
+    .run(t.id, text, fid, req.user.id, team ? 1 : 0);
   broadcast('termine', tab(req));
   res.status(201).json({ termin: ausgeben(db, t, req.user) });
 });
@@ -450,9 +459,10 @@ function beitrag(db, req, res) {
 router.post('/beitraege/:bid/uebernehmen', authenticate, (req, res) => {
   const db = getDb();
   const e = beitrag(db, req, res); if (!e) return;
-  if (!rechte.istEltern(req.user)) return res.status(403).json({ error: 'Übernehmen können nur Eltern.' });
+  const fid = elternFamilie(db, req.user);
+  if (!fid) return res.status(403).json({ error: 'Übernehmen können nur Eltern.' });
   // Zwei Familien tippen gleichzeitig: Nur wer ihn noch FREI vorfindet, bekommt ihn.
-  const r = db.prepare('UPDATE termin_beitraege SET familie_id = ?, user_id = ? WHERE id = ? AND familie_id IS NULL').run(req.user.familie_id, req.user.id, e.x.id);
+  const r = db.prepare('UPDATE termin_beitraege SET familie_id = ?, user_id = ? WHERE id = ? AND familie_id IS NULL').run(fid, req.user.id, e.x.id);
   if (!r.changes) return res.status(409).json({ error: 'Das hat gerade schon jemand übernommen.' });
   broadcast('termine', tab(req));
   res.json({ termin: ausgeben(db, e.t, req.user) });
@@ -463,7 +473,7 @@ router.delete('/beitraege/:bid', authenticate, (req, res) => {
   const db = getDb();
   const e = beitrag(db, req, res); if (!e) return;
   if (rechte.istEltern(req.user)) {
-    if (e.x.familie_id !== req.user.familie_id) return res.status(403).json({ error: 'Das ist nicht dein Eintrag.' });
+    if (!e.x.familie_id || e.x.familie_id !== elternFamilie(db, req.user)) return res.status(403).json({ error: 'Das ist nicht dein Eintrag.' });
     if (e.x.vom_team) db.prepare('UPDATE termin_beitraege SET familie_id = NULL, user_id = NULL WHERE id = ?').run(e.x.id);
     else db.prepare('DELETE FROM termin_beitraege WHERE id = ?').run(e.x.id);
   } else {

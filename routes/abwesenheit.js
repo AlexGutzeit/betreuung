@@ -42,7 +42,7 @@ router.get('/', authenticate, (req, res) => {
   const heute = berlinHeute();
   const von = istDatum(req.query.von) ? req.query.von : heute;
   const bis = istDatum(req.query.bis) ? req.query.bis : b.tagPlus(von, 90);
-  const kinder = rechte.kinderVon(db, req.user);
+  const kinder = rechte.kinderVon(db, req.user, 'melden');
   const je = new Map(kinder.map(k => [k.id, k]));
   const zeilen = b.abwesenheitenIm(db, von, bis, kinder.map(k => k.id));
   res.json({ abwesenheiten: zeilen.map(z => ausgeben(db, z, je.get(z.kind_id))) });
@@ -82,14 +82,18 @@ function melden(db, req, kind, f, titel) {
     // Heute oder morgen betroffen → die Betreuung soll es sofort sehen (wer kommt, wird jetzt geplant)
     payload.dringend = f.von <= b.tagPlus(heute, 1) && f.bis >= heute;
     push.notifyUsers(db, rechte.betreuungIds(db), 'abwesenheit', payload, req.user.id);
+    // Meldet eine Bezugsperson (die Oma), erfahren es auch die Eltern — es ist ihr Kind
+    if (rechte.istBezugIn(db, req.user, kind.familie_id)) {
+      push.notifyUsers(db, rechte.elternIds(db, kind.familie_id), null, { ...payload, title: `${req.user.name} hat gemeldet: ${kind.vorname} ${b.ABWESENHEIT_ARTEN[f.art]}`, dringend: false }, req.user.id);
+    }
   } else {
-    push.notifyUsers(db, rechte.elternIds(db, kind.familie_id), null, { ...payload, title: `Eingetragen: ${kind.vorname} ${b.ABWESENHEIT_ARTEN[f.art]}` }, req.user.id);
+    push.notifyUsers(db, rechte.familieKontoIds(db, kind.familie_id, 'melden'), null, { ...payload, title: `Eingetragen: ${kind.vorname} ${b.ABWESENHEIT_ARTEN[f.art]}` }, req.user.id);
   }
 }
 
 router.post('/', authenticate, (req, res) => {
   const db = getDb();
-  const kind = rechte.kindFuer(db, req.user, (req.body || {}).kind_id);
+  const kind = rechte.kindFuer(db, req.user, (req.body || {}).kind_id, 'melden');
   if (!kind) return res.status(404).json({ error: 'Kind nicht gefunden' });
   const f = felder(db, req.body, kind, null);
   if (f.fehler) return res.status(f.status || 400).json({ error: f.fehler });
@@ -108,7 +112,7 @@ router.post('/', authenticate, (req, res) => {
 
 function eintrag(db, req, res) {
   const z = db.prepare('SELECT * FROM kind_abwesenheit WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
-  const kind = z && rechte.kindFuer(db, req.user, z.kind_id);
+  const kind = z && rechte.kindFuer(db, req.user, z.kind_id, 'melden');
   if (!kind) { res.status(404).json({ error: 'Eintrag nicht gefunden' }); return null; }
   // Eltern fassen nichts an, was ganz in der Vergangenheit liegt
   if (rechte.istEltern(req.user) && z.bis < berlinHeute()) {
@@ -169,8 +173,10 @@ router.delete('/:id', authenticate, (req, res) => {
   if (e.z.bis < heute) return;   // Vergangenes zurückzunehmen ist keine Nachricht wert
   const payload = { title: `Zurückgenommen: ${e.kind.vorname} ${b.ABWESENHEIT_ARTEN[e.z.art]}`, body: `${b.zeitraumText(e.z.von, e.z.bis)} gilt nicht mehr`,
     url: '/#/abwesenheit', ziel: { art: 'abwesenheit', id: e.kind.id } };
-  if (rechte.istEltern(req.user)) push.notifyUsers(db, rechte.betreuungIds(db), 'abwesenheit', { ...payload, dringend: e.z.von <= b.tagPlus(heute, 1) }, req.user.id);
-  else push.notifyUsers(db, rechte.elternIds(db, e.kind.familie_id), null, payload, req.user.id);
+  if (rechte.istEltern(req.user)) {
+    push.notifyUsers(db, rechte.betreuungIds(db), 'abwesenheit', { ...payload, dringend: e.z.von <= b.tagPlus(heute, 1) }, req.user.id);
+    if (rechte.istBezugIn(db, req.user, e.kind.familie_id)) push.notifyUsers(db, rechte.elternIds(db, e.kind.familie_id), null, { ...payload, body: `${payload.body} (${req.user.name})` }, req.user.id);
+  } else push.notifyUsers(db, rechte.familieKontoIds(db, e.kind.familie_id, 'melden'), null, payload, req.user.id);
 });
 
 module.exports = router;

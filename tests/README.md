@@ -53,10 +53,11 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 
 <!-- TESTLISTE:START — erzeugt von scripts/generate-test-index.js, nicht von Hand ändern -->
 
-**95 Tests.** Die Beschreibung ist jeweils die erste Kommentarzeile der Datei.
+**99 Tests.** Die Beschreibung ist jeweils die erste Kommentarzeile der Datei.
 
 | Test | prüft |
 |---|---|
+| `abholanfrage.js` | „Wer holt ab?" — die Abholanfrage: Eltern oder die Betreuung fragen, alle mit „darf abholen" bekommen die Meldung, |
 | `absturzschutz.js` | Absturz-Schutz: Ein Fehler in einer Route darf den Server nicht beenden. |
 | `abwesenheit.js` | Krank- und Urlaubsmeldungen: wer meldet, wer erfährt es, was Eltern an Vergangenem dürfen. |
 | `alle-abmelden-ui.js` | „Auf allen Geräten abmelden" — der Knopf darf einen NICHT selbst hinauswerfen (Alex, 23.08.2026). |
@@ -83,6 +84,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 | `barrierefrei-ui.js` | Puppeteer-Test (B8b): Bedienung per Tastatur und mit Screenreader. |
 | `bausteine.js` | Reine Rechenbausteine: Feiertage, Kalendertage, gebuchte Zeiten, Alter — ohne Server, ohne Datenbank. |
 | `betreuungstag.js` | Der Betreuungstag: Tagesübersicht, Bring- und Abholzeiten, Abholmeldungen, Tagesnotizen, Vorrat. |
+| `bezugspersonen.js` | Bezugspersonen: Oma, Onkel, Freundin der Familie — mit oder ohne eigenen Zugang, je Person eigene Haken. |
 | `csv-formeln.js` | CSV-Exporte: Zellen, die wie eine Formel beginnen, kommen entschärft in die Datei — Zahlen bleiben Zahlen. |
 | `deploy-vollstaendigkeit.js` | Probe: Überträgt deploy.sh WIRKLICH alles, was der Server zum Starten braucht? |
 | `doc-limits.js` | Dokument-Limits-Test: kombinierter /limits-Endpunkt (Validierung + Pro-Datei≤Gesamt) und das |
@@ -92,6 +94,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 | `keine-geheimnisse.js` | Keine Geheimnisse im Repo (Alex, 01.10.2026). |
 | `kollab-buendel.js` | Das Bündel für die gemeinsamen Notizen (Etappe A, Schritt 2 — 26.09.2026). |
 | `kontakte-dokumente.js` | Kontaktliste (wer sieht wen und was), Profilbilder (wessen Gesicht Eltern sehen) und Dokumentenablage (welche Äste Eltern sehen). |
+| `kontakte-umzug.js` | Umzug eines älteren Stands: Bis Dezember 2026 standen Abholberechtigte und Notfallkontakte JE KIND |
 | `konten.js` | Konten: wer wen anlegen, ändern, sperren und löschen darf — Team und Eltern. |
 | `legal-pages-ui.js` | Puppeteer-UI-Test: Impressum/Datenschutz — Admin füllt in Einstellungen, Links auf Login-Seite (pre-login) |
 | `legal-pages.js` | API-Test: Impressum/Datenschutz als admin/chef-konfigurierbare Settings + öffentlicher Endpunkt. |
@@ -142,6 +145,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 | `twofa-scharfschalten.js` | Scharfschalten nur mit gültigem Code (Alex, 23.08.2026). |
 | `twofa-schema.js` | Die 2FA-Tabellen müssen auf JEDEM Altstand crashfrei nachwachsen — und zwar auf BEIDEN Wegen. |
 | `twofa-schluessel-bestand.js` | Der Schlüssel muss alle Umschaltungen überleben (Alex, 22.08.2026). |
+| `ui-bezug.js` | Bezugspersonen und „Wer holt ab?" in der Oberfläche — im echten Browser, mit mehreren Menschen gleichzeitig. |
 | `ui-eltern.js` | Was Eltern in der App TUN — durchgeklickt am Handy, und jedes Mal nachgesehen, ob es beim Server angekommen ist. |
 | `ui-leer.js` | Der allererste Tag: frische, LEERE Datenbank — jede Seite steht ohne Daten, und die ersten Schritte gelingen. |
 | `ui-live.js` | Zwei Menschen gleichzeitig in der App: Was die eine tut, sieht die andere OHNE neu zu laden. |

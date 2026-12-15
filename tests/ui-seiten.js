@@ -32,6 +32,12 @@
   const jana = await rundgang('jana', 390, [...FUER_ALLE, ...NUR_TEAM], 'Betreuerin am Handy');
   const maria = await rundgang('maria.sommer', 390, [...FUER_ALLE, ['nachrichten', /Nachrichten an die Betreuung/]], 'Mutter am Handy');
   const admin = await rundgang('admin', 1200, [['audit', /Protokoll/], ['team', /Administrator/], ['papierkorb', /Papierkorb/]], 'Admin am Rechner');
+  // Bezugsperson (Oma mit „darf abholen" und Haken „Tagesnotiz"): ihre Seiten stehen — und was ihr nicht zusteht, führt zur Startseite
+  const helga = await rundgang('helga.sommer', 390, [['start', /du bist Bezugsperson/], ['kalender', /im Überblick/], ['bulletin', /Aushänge/], ['tagesnotizen', /Tagesnotizen/],
+    ['kinder', /Emma/], ['nachweis', /Stundennachweis/], ['documents', /Dokumente|Für Eltern/], ['kontakte', /Das Team/], ['konto', /Bezugsperson bei/],
+    ['nachrichten', /Hallo, Helga/], ['abwesenheit', /Hallo, Helga/], ['vorrat', /Hallo, Helga/], ['familien', /Hallo, Helga/], ['heute', /Hallo, Helga/]], 'Bezugsperson (Oma) am Handy');
+  // Ein Konto, zwei Verbindungen: Mutter der einen Familie, Bezugsperson bei einer anderen
+  await rundgang('wilma.winter', 390, [...FUER_ALLE, ['start', /Finn[\s\S]*du bist Bezugsperson/], ['nachrichten', /Nachrichten an die Betreuung/], ['kinder', /Finn[\s\S]*Emma|Emma[\s\S]*Finn/]], 'Mutter mit zweiter Verbindung am Handy');
 
   t.abschnitt('Das Menü zeigt jeder Rolle ihre Punkte');
   // Nur die Beschriftung: ohne Symbol davor und ohne Zähler dahinter

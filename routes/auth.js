@@ -145,6 +145,8 @@ function anmeldeAntwort(db, user) {
       ...Object.fromEntries(Object.keys(user).filter(k => k.startsWith('can_')).map(k => [k, !!user[k]])),
       // 0 = das Passwort hat jemand anderes vergeben — die Startseite bittet dann, es zu ändern
       passwort_selbst: user.passwort_selbst ? 1 : 0,
+      // Familienseite: ist das Konto irgendwo Eltern, und was darf es (Menü und Knöpfe der Oberfläche)
+      ...require('../rechte').familienseite(db, user),
     },
   };
 }
@@ -233,7 +235,7 @@ router.post('/login/2fa', zweiFaktorLimiter, (req, res) => {
 router.get('/me', authenticate, (req, res) => {
   // `zwei_faktor` steht bewusst NEBEN `user` und nicht darin: refreshUser() legt `user` eins zu eins
   // in den localStorage — der 2FA-Zustand hat dort nichts verloren und soll auch nicht veralten.
-  res.json({ user: req.user, zwei_faktor: zweiFaktorZustand(getDb(), req.user) });
+  res.json({ user: { ...req.user, ...require('../rechte').familienseite(getDb(), req.user) }, zwei_faktor: zweiFaktorZustand(getDb(), req.user) });
 });
 
 // Eigenes Passwort ändern — für jede Rolle, auch Eltern (die ihr Startpasswort von der Leitung haben).

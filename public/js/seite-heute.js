@@ -17,7 +17,7 @@ async function anwesenheitFormular(kind, datum) {
       ${vorschlag.length ? `<div class="chips"><button type="button" class="chip" id="an-gebucht">gebuchte Zeit eintragen (${vorschlag[0]}–${vorschlag[1]})</button></div>` : ''}
       <div class="form-group"><label for="an-von">Abgeholt von (freiwillig)</label>
         <input type="text" class="form-control" id="an-von" maxlength="80" value="${esc(a.abgeholt_von || '')}" autocomplete="off">
-        ${kind.abholberechtigte.length ? `<div class="chips">${kind.abholberechtigte.map(n => `<button type="button" class="chip" data-wer="${esc(n)}">${esc(n)}</button>`).join('')}</div>` : ''}</div>
+        ${kind.abholberechtigte.length ? `<div class="chips">${kind.abholberechtigte.map(p => `<button type="button" class="chip" data-wer="${esc(p.text)}">${esc(p.text)}</button>`).join('')}</div>` : ''}</div>
       <div class="form-group"><label for="an-notiz">Notiz zum Tag (nur fürs Team)</label>
         <input type="text" class="form-control" id="an-notiz" maxlength="300" value="${esc(a.notiz || '')}"></div>
       ${datum !== heuteIso() ? '<p class="push-hint">Nachtrag: Die Änderung steht im Protokoll, weil sie den Stundennachweis verändert.</p>' : ''}`,
@@ -54,13 +54,53 @@ function heuteZeileHtml(k, datum, istHeute, zukunft) {
       <div class="heute-name"><strong>${esc(k.name)}</strong>${k.alter_text ? ` <span class="heute-klein">${esc(k.alter_text)}</span>` : ''}${k.geburtstag ? ' <span class="marke marke--info">&#127874; Geburtstag!</span>' : ''}</div>
       <div class="heute-stand">${stand}</div>
       ${k.allergien ? `<div class="heute-allergie" title="Allergien">&#9888;&#65039; ${esc(k.allergien)}</div>` : ''}
-      ${k.abholung ? `<div class="heute-abholung${k.abholung.gesehen ? '' : ' heute-abholung--neu'}">&#128663; <strong>${esc(k.abholung.wer)}</strong> holt ab${k.abholung.uhrzeit ? ' um ' + k.abholung.uhrzeit : ''}${k.abholung.kommentar ? ' — ' + esc(k.abholung.kommentar) : ''}
-        ${k.abholung.gesehen ? '' : `<button class="btn btn-xs btn-primary" data-abholung-gesehen="${k.abholung.id}">gesehen &#10003;</button>`}</div>` : ''}
+      ${heuteAbholungHtml(k)}
       ${a && a.notiz ? `<div class="heute-klein">&#128221; ${esc(a.notiz)}</div>` : ''}
       <div class="heute-zeichen">${k.tagesnotiz ? '<span title="Tagesnotiz geschrieben">&#128211;</span>' : ''}${k.vorrat_offen ? `<span title="${k.vorrat_offen} offene Bitte(n) an die Eltern">&#129530; ${k.vorrat_offen}</span>` : ''}</div>
     </div>
     <div class="heute-rechts">${knopf}<button class="btn btn-outline heute-mehr" data-akt="mehr" aria-label="Weitere Aktionen für ${esc(k.vorname)}">&#8943;</button></div>
   </div>`;
+}
+
+// Wer holt ab? Drei Fälle: eine offene Anfrage (rot — noch niemand), eine feste Meldung (mit Bild, wenn die Person
+// einen Zugang hat: die Vertretung kennt die Oma vielleicht nicht) — oder nichts.
+function heuteAbholungHtml(k) {
+  const h = k.abholung;
+  if (!h) return '';
+  if (h.offen) {
+    return `<div class="heute-abholung heute-abholung--offen">&#128663; <strong>Abholung angefragt — noch niemand</strong>${h.uhrzeit ? ' (um ' + h.uhrzeit + ')' : ''}
+      <span class="heute-klein">${h.vom_team ? 'von der Betreuung' : 'von den Eltern'}${h.kommentar ? ' · ' + esc(h.kommentar) : ''}</span>
+      <button class="btn btn-xs btn-outline" data-abholung-weg="${h.id}">erledigt</button></div>`;
+  }
+  return `<div class="heute-abholung${h.gesehen ? '' : ' heute-abholung--neu'}">&#128663; ${h.konto ? avatarHtml({ id: h.konto, name: h.wer }, 26, 'initialen') + ' ' : ''}<strong>${esc(h.wer)}</strong> holt ab${h.uhrzeit ? ' um ' + h.uhrzeit : ''}${h.kommentar ? ' — ' + esc(h.kommentar) : ''}
+    ${h.gesehen ? '' : `<button class="btn btn-xs btn-primary" data-abholung-gesehen="${h.id}">gesehen &#10003;</button>`}</div>`;
+}
+
+/**
+ * „Abholen lassen": Die Betreuung bittet die Familie, das Kind abzuholen (krank geworden, früher Schluss).
+ * Die Frage geht an alle, die abholen dürfen und einen Zugang haben — und kommt immer an. Liefert true, wenn gefragt wurde.
+ */
+async function abholenLassenFormular(kind, datum) {
+  const mitZugang = (kind.abholberechtigte || []).filter(p => p.konto);
+  return !!(await formDialog({
+    titel: `${kind.vorname} abholen lassen`,
+    okLabel: 'Familie benachrichtigen',
+    inhalt: `
+      <p class="hinweis-box">Alle aus der Familie, die abholen dürfen und einen Zugang haben, bekommen <strong>sofort</strong> eine Meldung — wer zuerst „Ich hole ab" tippt, steht danach hier in der Zeile.</p>
+      <div class="form-group"><label for="al-grund">Warum? (das liest die Familie)</label>
+        <input type="text" class="form-control" id="al-grund" maxlength="300" placeholder="z. B. hat Fieber" autocomplete="off">
+        <div class="chips">${['hat Fieber', 'fühlt sich nicht wohl', 'hat sich wehgetan', 'wir schließen heute früher'].map(g => `<button type="button" class="chip" data-grund="${g}">${g}</button>`).join('')}</div></div>
+      <div class="form-group"><label for="al-uhr">Bis wann? (freiwillig)</label><input type="time" class="form-control" id="al-uhr"></div>
+      <p class="push-hint">${mitZugang.length
+        ? 'Die Meldung geht an: ' + mitZugang.map(p => esc(p.text)).join(', ') + '.'
+        : '<strong>Achtung:</strong> In dieser Familie hat niemand einen Zugang mit „darf abholen" — die Anfrage steht dann nur hier. Bitte ruf an.'}</p>`,
+    nachAufbau: (box) => box.querySelectorAll('[data-grund]').forEach(c => c.addEventListener('click', () => { box.querySelector('#al-grund').value = `${kind.vorname} ${c.dataset.grund}`.replace(/^(\S+) wir /, 'Wir '); })),
+    beiOk: async (box) => {
+      const r = await api('POST', '/api/abholungen/anfrage', { kind_id: kind.id, datum, uhrzeit: feld(box, 'al-uhr') || null, kommentar: feld(box, 'al-grund') });
+      toast(r && r.empfaenger ? `Gefragt — ${r.empfaenger === 1 ? 'eine Person ist' : r.empfaenger + ' Personen sind'} benachrichtigt.` : 'Eingetragen — aber niemand hat die Meldung bekommen. Bitte ruf an.', r && r.empfaenger ? 'success' : 'error', 6000);
+      return true;
+    },
+  }));
 }
 
 async function renderHeute(datumAusAdresse) {
@@ -120,12 +160,18 @@ async function renderHeute(datumAusAdresse) {
   main.querySelectorAll('[data-abholung-gesehen]').forEach(b => b.addEventListener('click', async () => {
     try { await api('POST', `/api/abholungen/${b.dataset.abholungGesehen}/gesehen`); neu(); } catch (e) { toast(e.message, 'error'); }
   }));
+  main.querySelectorAll('[data-abholung-weg]').forEach(b => b.addEventListener('click', async () => {
+    if (!(await confirmModal('Die Anfrage zurücknehmen?\n\nDie Familie erfährt, dass sie sich erledigt hat.', { okLabel: 'Zurücknehmen', danger: false }))) return;
+    try { await api('DELETE', `/api/abholungen/${b.dataset.abholungWeg}`); neu(); } catch (e) { toast(e.message, 'error'); }
+  }));
+  avatareLaden(main);
   main.querySelectorAll('[data-akt="zeiten"]').forEach(b => b.addEventListener('click', async () => { if (await anwesenheitFormular(kindVon(b), datum)) neu(); }));
   main.querySelectorAll('[data-akt="mehr"]').forEach(b => b.addEventListener('click', async () => {
     const k = kindVon(b);
     const wahl = await choiceModal('', [
       ...(zukunft ? [] : [{ value: 'zeiten', label: '🕗  Bring- und Abholzeit eintragen' }, { value: 'notiz', label: '📓  Tagesnotiz schreiben' }]),
       ...(k.abwesend ? [{ value: 'abw-aendern', label: `${k.abwesend.art === 'krank' ? '🤒' : '🏖️'}  ${ABW_TITEL[k.abwesend.art]} ändern oder zurücknehmen` }] : [{ value: 'krank', label: '🤒  Krank oder abwesend eintragen' }]),
+      ...(zukunft || (k.anwesenheit && k.anwesenheit.abgeholt) ? [] : [{ value: 'abholen', label: '🚗  Abholen lassen (Familie benachrichtigen)' }]),
       { value: 'vorrat', label: '🧺  Die Eltern um etwas bitten' },
       { value: 'nachricht', label: '💬  Nachricht an die Familie' },
       { value: 'steckbrief', label: '👶  Steckbrief öffnen' },
@@ -138,6 +184,7 @@ async function renderHeute(datumAusAdresse) {
     }
     else if (wahl === 'krank') { if (await abwesenheitFormular(null, { kind_id: k.id, art: 'krank' })) neu(); }
     else if (wahl === 'abw-aendern') { if (await abwesenheitFormular({ ...k.abwesend, kind_id: k.id, kind: k.name })) neu(); }
+    else if (wahl === 'abholen') { if (await abholenLassenFormular(k, datum)) neu(); }
     else if (wahl === 'vorrat') { if (await vorratFormular(k.id)) neu(); }
     else if (wahl === 'nachricht') navigate('/nachrichten/' + k.familie_id);
     else if (wahl === 'steckbrief') navigate('/kinder/' + k.id);

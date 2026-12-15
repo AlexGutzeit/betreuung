@@ -93,7 +93,9 @@ async function renderStart() {
   }
 }
 
-// ── Eltern ────────────────────────────────────────────────────────────────────────────────────
+// ── Familienseite: Eltern und Bezugspersonen ──────────────────────────────────────────────────
+// Je Kind steht, was DIESE Verbindung sehen darf (der Server schickt nur das): Eltern alles, eine Bezugsperson
+// immer, wann das Kind gebucht ist und wer abholt — Krankmeldung, Zeiten und Tagesnotiz nur mit Haken.
 function startKindTagHtml(k, tag, wort) {
   if (!tag.in_betreuung) return '';
   if (tag.abwesend) return `<span class="marke marke--${tag.abwesend.art}">${wort} ${ABW_TEXT[tag.abwesend.art]}${tag.abwesend.bis > tag.abwesend.von ? ' (bis ' + tagKurz(tag.abwesend.bis) + ')' : ''}</span>`;
@@ -101,24 +103,50 @@ function startKindTagHtml(k, tag, wort) {
   if (tag.gebracht) teile.push(`<span class="marke marke--gut">gebracht ${tag.gebracht}</span>`);
   if (tag.abgeholt) teile.push(`<span class="marke marke--gut">abgeholt ${tag.abgeholt}</span>`);
   if (!tag.gebracht && Array.isArray(tag.gebucht)) teile.push(`<span class="marke">${wort} ${tag.gebucht[0]}–${tag.gebucht[1]}</span>`);
-  if (tag.abholung) teile.push(`<span class="marke marke--info">${wort} holt ${esc(tag.abholung.wer)} ab${tag.abholung.uhrzeit ? ' (' + tag.abholung.uhrzeit + ')' : ''}</span>`);
+  if (tag.abholung && !tag.abholung.offen) teile.push(`<span class="marke marke--info">${wort} holt ${esc(tag.abholung.wer)} ab${tag.abholung.uhrzeit ? ' (' + tag.abholung.uhrzeit + ')' : ''}</span>`);
   return teile.join(' ');
+}
+
+// „Wer kann abholen?" — die offene Anfrage, groß und mit dem einen Knopf; oder, wenn man selbst übernommen hat,
+// der Weg zurück („Kann doch nicht").
+function startAbholHtml(k, tag, wort, datum) {
+  const a = tag.abholung;
+  if (!a || tag.abgeholt) return '';
+  const eltern = k.art === 'eltern';
+  if (a.offen) {
+    return `<div class="start-abholfrage" data-anfrage="${a.id}">
+      <div>&#128663; <strong>Wer kann ${esc(k.vorname)} ${wort} abholen?</strong>${a.uhrzeit ? ' — um ' + a.uhrzeit : ''}
+        <div class="start-abholfrage-text">${a.vom_team ? 'Die Betreuung bittet darum.' : 'Die Familie sucht jemanden.'}${a.kommentar ? ' ' + esc(a.kommentar) : ''}</div></div>
+      <div class="start-abholfrage-knoepfe">
+        ${k.rechte.abholen ? `<button class="btn btn-primary" data-uebernehmen="${a.id}" data-kind="${k.id}" data-uhr="${a.uhrzeit || ''}">Ich hole ab</button>` : ''}
+        ${eltern ? `<button class="btn btn-sm btn-outline" data-abhol-weg="${a.id}">Hat sich erledigt</button>` : ''}
+      </div></div>`;
+  }
+  if (a.ich) return `<div class="start-abholich">&#128663; Du holst ${esc(k.vorname)} ${wort} ab${a.uhrzeit ? ' (' + a.uhrzeit + ')' : ''}.
+      <button class="btn btn-sm btn-outline" data-freigeben="${a.id}" data-datum="${datum}">Kann doch nicht</button></div>`;
+  return '';
 }
 
 function startEltern(s, morgenWort, termineMorgen, mitbringenMorgen) {
   if (!s.kinder.length) return `<div class="welcome-section">${leerHtml('Deinem Konto ist noch kein Kind zugeordnet. Bitte sprich die Betreuung an.')}</div>`;
+  const morgenKlein = morgenWort.toLowerCase();
   const kinder = s.kinder.map(k => {
-    const heute = startKindTagHtml(k, k.heute, 'heute'), morgen = startKindTagHtml(k, k.morgen, morgenWort.toLowerCase());
+    const heute = startKindTagHtml(k, k.heute, 'heute'), morgen = startKindTagHtml(k, k.morgen, morgenKlein);
+    const eltern = k.art === 'eltern', r = k.rechte;
     return `<div class="start-kind" data-kind="${k.id}">
       <div class="start-kind-kopf">${kindKreis(k, 44)}<div><strong class="start-kind-name">${esc(k.vorname)}</strong>
+        ${eltern ? '' : `<div class="start-kind-familie">${esc(k.familie)} · du bist Bezugsperson</div>`}
         <div class="start-kind-stand">${heute}${heute && morgen ? ' ' : ''}${morgen}</div></div></div>
+      ${startAbholHtml(k, k.heute, 'heute', s.heute)}${startAbholHtml(k, k.morgen, morgenKlein, s.morgen)}
       ${k.tagesnotiz ? `<a class="start-notiz" href="#/tagesnotizen">&#128211; <strong>Heute:</strong> ${esc(tagesnotizKurz(k.tagesnotiz))}${k.tagesnotiz.text ? (tagesnotizKurz(k.tagesnotiz) ? ' — ' : '') + esc(k.tagesnotiz.text) : ''}</a>` : ''}
       ${k.vorrat.length ? `<div class="start-vorrat">&#129530; <strong>Bitte mitbringen:</strong>
         ${k.vorrat.map(v => `<span class="start-vorrat-posten">${esc(v.text)} <button class="btn btn-xs btn-primary" data-gebracht="${v.id}">gebracht &#10003;</button></span>`).join('')}</div>` : ''}
       <div class="start-kind-knoepfe">
-        <button class="btn btn-sm btn-outline" data-krank="${k.id}">${ABW_SYMBOL.krank} Krank melden</button>
-        <button class="btn btn-sm btn-outline" data-urlaub="${k.id}">${ABW_SYMBOL.urlaub} Urlaub melden</button>
-        <button class="btn btn-sm btn-outline" data-abholung="${k.id}">&#128663; Wer holt ab?</button>
+        ${r.melden ? `<button class="btn btn-sm btn-outline" data-krank="${k.id}">${ABW_SYMBOL.krank} Krank melden</button>
+        <button class="btn btn-sm btn-outline" data-urlaub="${k.id}">${ABW_SYMBOL.urlaub} Urlaub melden</button>` : ''}
+        ${eltern ? `<button class="btn btn-sm btn-outline" data-abholung="${k.id}">&#128663; Wer holt ab?</button>`
+          : (r.abholen && !((k.heute.abholung && k.heute.abholung.offen) || (k.morgen.abholung && k.morgen.abholung.offen))
+            ? `<button class="btn btn-sm btn-outline" data-ichhole="${k.id}">&#128663; Ich hole ab &hellip;</button>` : '')}
       </div>
     </div>`;
   }).join('');
@@ -132,29 +160,58 @@ function startEltern(s, morgenWort, termineMorgen, mitbringenMorgen) {
       ${s.bestaetigen.map(b => `<a class="start-zeile" href="#/bulletin" data-aushang="${b.id}">${esc(b.title)} &rarr;</a>`).join('')}
     </div>` : '';
   return `<div class="welcome-section start-kinder">${kinder}
-      <div class="start-kind-knoepfe start-kind-knoepfe--unten"><a class="btn btn-sm btn-primary" href="#/nachrichten">&#128172; Nachricht an die Betreuung</a></div>
+      ${fRecht('nachrichten') ? '<div class="start-kind-knoepfe start-kind-knoepfe--unten"><a class="btn btn-sm btn-primary" href="#/nachrichten">&#128172; Nachricht an die Betreuung</a></div>' : ''}
     </div>${morgen}${bestaetigen}`;
 }
 
 function startElternBinden(main, s) {
+  const kindVon = (id) => s.kinder.find(k => k.id === Number(id));
   main.querySelectorAll('[data-krank]').forEach(b => b.addEventListener('click', async () => { if (await abwesenheitFormular(null, { kind_id: Number(b.dataset.krank), art: 'krank' })) renderStart(); }));
   main.querySelectorAll('[data-urlaub]').forEach(b => b.addEventListener('click', async () => { if (await abwesenheitFormular(null, { kind_id: Number(b.dataset.urlaub), art: 'urlaub' })) renderStart(); }));
   main.querySelectorAll('[data-abholung]').forEach(b => b.addEventListener('click', async () => { if (await abholungFormular(Number(b.dataset.abholung), s.kinder)) renderStart(); }));
+  main.querySelectorAll('[data-ichhole]').forEach(b => b.addEventListener('click', async () => { if (await ichHoleAbFormular(kindVon(b.dataset.ichhole), {})) renderStart(); }));
+  main.querySelectorAll('[data-uebernehmen]').forEach(b => b.addEventListener('click', async () => {
+    // Danach IMMER neu zeichnen, auch nach „Abbrechen": Solange der Dialog offen war, blieb die Seite stehen — hat
+    // inzwischen jemand anderes übernommen, soll hier nicht weiter die alte Frage stehen.
+    await ichHoleAbFormular(kindVon(b.dataset.kind), { anfrage: Number(b.dataset.uebernehmen), uhrzeit: b.dataset.uhr });
+    renderStart();
+  }));
+  main.querySelectorAll('[data-freigeben]').forEach(b => b.addEventListener('click', async () => {
+    if (!(await confirmModal('Du kannst doch nicht abholen?\n\nDie Frage geht dann noch einmal an alle, die abholen dürfen, und die Betreuung erfährt es.', { okLabel: 'Kann doch nicht', danger: false }))) return;
+    try { await api('POST', `/api/abholungen/${b.dataset.freigeben}/freigeben`); toast('Wieder offen — alle sind benachrichtigt.', 'success'); renderStart(); }
+    catch (e) { toast(e.message, 'error'); }
+  }));
+  main.querySelectorAll('[data-abhol-weg]').forEach(b => b.addEventListener('click', async () => {
+    if (!(await confirmModal('Hat sich die Frage erledigt?\n\nAlle, die gefragt wurden, und die Betreuung erfahren, dass niemand mehr gesucht wird.', { okLabel: 'Hat sich erledigt', danger: false }))) return;
+    try { await api('DELETE', `/api/abholungen/${b.dataset.abholWeg}`); toast('Zurückgenommen.', 'success'); renderStart(); }
+    catch (e) { toast(e.message, 'error'); }
+  }));
   main.querySelectorAll('[data-gebracht]').forEach(b => b.addEventListener('click', async () => {
     b.disabled = true;
     try { await api('POST', `/api/vorrat/${b.dataset.gebracht}/gebracht`); toast('Danke — die Betreuung weiß Bescheid.', 'success'); renderStart(); }
     catch (e) { toast(e.message, 'error'); b.disabled = false; }
   }));
   main.querySelectorAll('[data-aushang]').forEach(a => a.addEventListener('click', () => zielVormerken({ art: 'aushang', id: a.dataset.aushang })));
+  // Von einer Meldung „Wer kann abholen?" hierher: das Kind zeigen, um das es geht
+  const ziel = zielNehmen('abholen');
+  if (ziel && ziel.id) hervorheben(main.querySelector(`.start-kind[data-kind="${ziel.id}"]`));
 }
 
-/** „Heute holt Oma ab" — Meldung der Eltern für einen Tag. Liefert true, wenn gemeldet wurde. */
+/**
+ * „Wer holt ab?" — die Eltern sagen, wer kommt, ODER sie fragen alle, die abholen dürfen („Wer kann?").
+ * Liefert true, wenn etwas gemeldet oder gefragt wurde.
+ */
 async function abholungFormular(kindId, kinder) {
   const kind = (kinder || []).find(k => k.id === kindId) || { id: kindId, vorname: '' };
-  // Die Abholberechtigten des Kindes als Vorschläge — antippen statt tippen
+  // Wer abholen darf, als Vorschläge — antippen statt tippen: der andere Elternteil und die Bezugspersonen
   let vorschlaege = [];
-  try { const d = await api('GET', `/api/kinder/${kindId}`); vorschlaege = ((d && d.kind && d.kind.kontakte) || []).filter(k => k.abholberechtigt).map(k => k.name); } catch (_) {}
+  try {
+    const d = await api('GET', `/api/kinder/${kindId}`);
+    const k = (d && d.kind) || {};
+    vorschlaege = [...(k.eltern || []).filter(e => e.id !== S.user.id).map(e => e.name), ...(k.bezugspersonen || []).filter(b => b.abholen).map(b => b.name)];
+  } catch (_) {}
   const heute = heuteIso();
+  const angaben = (box) => ({ kind_id: kindId, datum: feld(box, 'ab-datum'), uhrzeit: feld(box, 'ab-uhr') || null, kommentar: feld(box, 'ab-hinweis') });
   return !!(await formDialog({
     titel: `Wer holt ${kind.vorname || 'das Kind'} ab?`,
     okLabel: 'Melden',
@@ -168,12 +225,45 @@ async function abholungFormular(kindId, kinder) {
         <input type="time" class="form-control" id="ab-uhr"></div>
       <div class="form-group"><label for="ab-hinweis">Hinweis (freiwillig)</label>
         <input type="text" class="form-control" id="ab-hinweis" maxlength="300" placeholder="z. B. hat den Kindersitz dabei"></div>
-      <p class="push-hint">Die Betreuung bekommt sofort eine Meldung. Eine zweite Meldung für denselben Tag ersetzt die erste.</p>`,
+      <p class="push-hint">Die Betreuung bekommt sofort eine Meldung. Eine zweite Meldung für denselben Tag ersetzt die erste.<br>
+        Steht noch nicht fest, wer kommt? <strong>„Alle fragen"</strong> schickt die Frage an alle, die abholen dürfen — wer zuerst zusagt, holt ab.</p>`,
     nachAufbau: (box) => box.querySelectorAll('[data-wer]').forEach(c => c.addEventListener('click', () => { box.querySelector('#ab-wer').value = c.dataset.wer; })),
+    zusatz: [{ text: '🙋 Alle fragen', beiKlick: async (box) => {
+      const r = await api('POST', '/api/abholungen/anfrage', angaben(box));
+      toast(r && r.empfaenger ? `Gefragt — ${r.empfaenger === 1 ? 'eine Person bekommt' : r.empfaenger + ' Personen bekommen'} die Frage.`
+        : 'Eingetragen — aber niemand sonst hat einen Zugang mit „darf abholen". Bitte ruf an.', r && r.empfaenger ? 'success' : 'error', 6000);
+      return true;
+    } }],
     beiOk: async (box) => {
-      if (!feld(box, 'ab-wer')) { box.fehler('Bitte gib an, wer abholt.'); return false; }
-      await api('POST', '/api/abholungen', { kind_id: kindId, datum: feld(box, 'ab-datum'), wer: feld(box, 'ab-wer'), uhrzeit: feld(box, 'ab-uhr') || null, kommentar: feld(box, 'ab-hinweis') });
+      if (!feld(box, 'ab-wer')) { box.fehler('Bitte gib an, wer abholt — oder frag mit „Alle fragen".'); return false; }
+      await api('POST', '/api/abholungen', { ...angaben(box), wer: feld(box, 'ab-wer') });
       toast('Gemeldet — die Betreuung weiß Bescheid.', 'success');
+      return true;
+    },
+  }));
+}
+
+/**
+ * „Ich hole ab" — eine offene Anfrage übernehmen (opts.anfrage) oder von sich aus sagen, dass man kommt.
+ * Gefragt wird nur nach der Uhrzeit; wer man ist, weiß der Server. Liefert true, wenn es eingetragen ist.
+ */
+async function ichHoleAbFormular(kind, opts) {
+  if (!kind) return false;
+  const heute = heuteIso();
+  return !!(await formDialog({
+    titel: `${kind.vorname} abholen`,
+    okLabel: 'Ich hole ab',
+    inhalt: `
+      ${opts.anfrage ? '' : `<div class="form-group"><label for="ia-datum">Am</label>
+        <input type="date" class="form-control" id="ia-datum" min="${heute}" value="${heute}"></div>`}
+      <div class="form-group"><label for="ia-uhr">Um (freiwillig)</label>
+        <input type="time" class="form-control" id="ia-uhr" value="${esc(opts.uhrzeit || '')}"></div>
+      <p class="push-hint">Die Betreuung und die Familie erfahren sofort, dass du kommst. Klappt es doch nicht, nimmst du es auf der Startseite mit „Kann doch nicht" zurück.</p>`,
+    beiOk: async (box) => {
+      const uhrzeit = feld(box, 'ia-uhr') || null;
+      if (opts.anfrage) await api('POST', `/api/abholungen/${opts.anfrage}/uebernehmen`, { uhrzeit });
+      else await api('POST', '/api/abholungen', { kind_id: kind.id, datum: feld(box, 'ia-datum'), uhrzeit });
+      toast('Eingetragen — danke! Alle wissen Bescheid.', 'success');
       return true;
     },
   }));

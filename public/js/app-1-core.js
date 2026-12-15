@@ -37,7 +37,7 @@ const S = {
   users: [],                // das Team (für „Notiz teilen")
   settings: {},
   // Zähler am Menü — siehe routes/badges.js
-  badges: { heute: 0, bulletin: 0, nachrichten: 0, abwesenheit: 0, vorrat: 0, tagesnotiz: 0, notes: 0 },
+  badges: { heute: 0, abholen: 0, bulletin: 0, nachrichten: 0, abwesenheit: 0, vorrat: 0, tagesnotiz: 0, notes: 0 },
   hasLegal: { impressum: false, datenschutz: false }, // ob Impressum/Datenschutz hinterlegt sind (für Links)
   _lastRoute: '/start', // letzte Seite vor Impressum/Datenschutz (für den „Zurück"-Link)
   // Werte des Betriebs (übliche Betreuungszeit, Auswahllisten). Einmal je Sitzung geladen und hier
@@ -482,7 +482,7 @@ function markSeen(topic) {
 }
 
 // Welche Zähler es gibt — je einer am gleichnamigen Menüpunkt (id="nav-badge-<name>").
-const ZAEHLER = ['heute', 'bulletin', 'nachrichten', 'abwesenheit', 'vorrat', 'tagesnotiz', 'notes'];
+const ZAEHLER = ['heute', 'abholen', 'bulletin', 'nachrichten', 'abwesenheit', 'vorrat', 'tagesnotiz', 'notes'];
 function refreshBadges() {
   for (const key of ZAEHLER) {
     const el = document.getElementById('nav-badge-' + key);
@@ -916,6 +916,16 @@ function getMonthRange(date) {
   return { from: formatDateISO(first), to: formatDateISO(last) };
 }
 
+/**
+ * Von den Kindern, die ein Konto der Familienseite sieht, nur die, bei denen es dieses Recht hat (Eltern: alle
+ * eigenen; Bezugsperson: je Haken). Wer mit zwei Familien verbunden ist, darf nicht überall dasselbe — die
+ * Auswahl in „Krank melden" oder im Stundennachweis soll nur anbieten, was der Server auch annimmt.
+ * Beim Team trägt ein Kind keine `rechte` — es bleibt alles stehen.
+ */
+function kinderMitRecht(kinder, recht) {
+  return (kinder || []).filter(k => !k.rechte || k.rechte[recht]);
+}
+
 function roleName(role) {
   const map = { admin: 'Administrator', leitung: 'Leitung', betreuer: 'Betreuer/in', eltern: 'Eltern' };
   return map[role] || role;
@@ -1048,6 +1058,13 @@ function colorFor(id, fallback) { return id ? PALETTE[(id - 1) % PALETTE.length]
 function istTeam() { return !!S.user && ['admin', 'leitung', 'betreuer'].includes(S.user.role); }
 function istLeitung() { return !!S.user && ['admin', 'leitung'].includes(S.user.role); }
 function istEltern() { return !!S.user && S.user.role === 'eltern'; }
+// „eltern" ist die Rolle der ganzen Familienseite — Eltern UND Bezugspersonen (Oma, Onkel, Freundin der Familie).
+// Ob das Konto irgendwo Eltern ist und was es als Bezugsperson darf, schickt der Server mit (rechte.js, familienseite).
+function istElternteil() { return istEltern() && !!S.user.ist_eltern; }
+function nurBezugsperson() { return istEltern() && !S.user.ist_eltern; }
+// Hat das Konto dieses Recht in mindestens einer seiner Familien? Das Team immer. Rechte: abholen, kalender, aushang,
+// gesundheit, melden, nachrichten, tagesnotiz.
+function fRecht(recht) { return istTeam() || (istEltern() && !!(S.user.f_rechte || {})[recht]); }
 function isAdmin() { return !!S.user && S.user.role === 'admin'; }
 // Einzelrechte: Leitung und Admin haben sie über die Rolle, Betreuer per Haken
 function _mitRecht(spalte) { return istLeitung() || (!!S.user && S.user.role === 'betreuer' && !!S.user[spalte]); }
@@ -2053,6 +2070,10 @@ function seiteWaehlen() {
   // der Startseite. Das ist Bequemlichkeit — die Sperre selbst sitzt auf dem Server.
   const nurTeam = ['heute', 'familien', 'notes', 'team', 'settings', 'audit', 'papierkorb'];
   if (nurTeam.includes(teil[1]) && !istTeam()) { renderStart(); return; }
+  // Dasselbe für Bezugspersonen: Seiten, für die ihnen der Haken fehlt, gibt es für sie nicht.
+  const brauchtRecht = { kalender: 'kalender', bulletin: 'aushang', documents: 'aushang', abwesenheit: 'melden', nachrichten: 'nachrichten',
+    tagesnotizen: 'tagesnotiz', nachweis: 'tagesnotiz' };
+  if (istEltern() && ((brauchtRecht[teil[1]] && !fRecht(brauchtRecht[teil[1]])) || (teil[1] === 'vorrat' && !istElternteil()))) { renderStart(); return; }
   if (route === '/start') renderStart();
   else if (teil[1] === 'heute') renderHeute(teil[2]);
   else if (route === '/kinder') renderKinder();

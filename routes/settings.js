@@ -153,7 +153,7 @@ router.put('/', authenticate, authorize('leitung'), (req, res) => {
     company_name, company_street, company_zip, company_city,
     app_name, app_short_name, theme_color, background_color,
     legal_impressum, legal_datenschutz,
-    betreuung_von, betreuung_bis, erinnerung_uhrzeit, bundesland,
+    betreuung_von, betreuung_bis, erinnerung_uhrzeit, bundesland, abholanfrage_erinnerung_min,
     einwilligungen_liste, vorrat_vorschlaege,
     twofa_admin, twofa_leitung, twofa_betreuer, twofa_eltern,
     notiz_gaeste,
@@ -189,6 +189,9 @@ router.put('/', authenticate, authorize('leitung'), (req, res) => {
     if (wert !== undefined && wert !== '' && !istUhrzeit(wert)) {
       return res.status(400).json({ error: `${name}: erwartet HH:MM (00:00 bis 23:59)` });
     }
+  }
+  if (abholanfrage_erinnerung_min !== undefined && !/^\d{1,3}$/.test(String(abholanfrage_erinnerung_min))) {
+    return res.status(400).json({ error: 'Erinnerung bei offener Abholanfrage: erwartet Minuten von 0 (aus) bis 999.' });
   }
   if (betreuung_von && betreuung_bis && betreuung_bis <= betreuung_von) {
     return res.status(400).json({ error: 'Die übliche Betreuungszeit muss nach ihrem Beginn enden.' });
@@ -274,6 +277,7 @@ router.put('/', authenticate, authorize('leitung'), (req, res) => {
     app_name, app_short_name, theme_color, background_color,
     legal_impressum, legal_datenschutz,
     betreuung_von, betreuung_bis, erinnerung_uhrzeit, bundesland,
+    abholanfrage_erinnerung_min: abholanfrage_erinnerung_min === undefined ? undefined : String(Number(abholanfrage_erinnerung_min)),
     einwilligungen_liste, vorrat_vorschlaege,
     notiz_gaeste,
     ...zweiFaktorFelder,

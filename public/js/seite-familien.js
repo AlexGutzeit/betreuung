@@ -1,7 +1,14 @@
-// --- Familien, Elternkonten und das Team ---
-// „Familien": je Familie ihre Kinder und ihre Elternkonten — die Stelle, an der die Leitung ein neues Kind
-// aufnimmt und den Eltern einen Zugang gibt. „Team": die Konten von Leitung und Betreuern mit ihren Rechten.
+// --- Familien, ihre Zugänge und das Team ---
+// „Familien": je Familie ihre Kinder, ihre Eltern und ihre Bezugspersonen (Oma, Onkel, Freundin — mit oder ohne
+// Zugang) — die Stelle, an der die Leitung ein neues Kind aufnimmt und Zugänge vergibt. Ein Zugang kann zu mehreren
+// Familien gehören: Eltern in der einen, Bezugsperson in anderen. „Team": die Konten von Leitung und Betreuern.
 // Wer was darf, entscheidet der Server (routes/familien.js, routes/users.js); hier wird nur ein- und ausgeblendet.
+
+// Was eine Bezugsperson MIT Zugang in der Familie darf — dieselbe Liste wie rechte.js (BEZUG_RECHTE), ohne „abholen"
+// (das ist ein Haken an der Person, auch ohne Zugang).
+const BEZUG_RECHTE_TEXT = [['kalender', 'sieht den Kalender und was mitzubringen ist'], ['aushang', 'sieht Aushänge und die Dokumente für Eltern'],
+  ['gesundheit', 'sieht Allergien und Hinweise im Steckbrief'], ['melden', 'darf krank und Urlaub melden'],
+  ['nachrichten', 'schreibt Nachrichten mit der Betreuung'], ['tagesnotiz', 'sieht Tagesnotizen und den Stundennachweis']];
 
 const KONTO_RECHTE = [['can_bulletin', 'Aushänge verfassen'], ['can_termine', 'Kalender bearbeiten'], ['can_upload', 'Dokumente ablegen'], ['can_kinder', 'Familien und Kinder pflegen']];
 
@@ -40,14 +47,15 @@ async function zugangsdatenZeigen(name, username, passwort, anlass) {
  */
 async function kontoFormular(alt, opts = {}) {
   const team = alt ? alt.role !== 'eltern' : !!opts.team;
+  const bezug = !alt && opts.bezug ? opts.bezug : null;   // neuer Zugang für diese Bezugsperson (statt für Eltern)
   let familien = opts.familien;
-  if (!team && !familien) { try { familien = ((await api('GET', '/api/familien')) || {}).familien || []; } catch (e) { toast(e.message, 'error'); return false; } }
+  if (!team && !bezug && !familien) { try { familien = ((await api('GET', '/api/familien')) || {}).familien || []; } catch (e) { toast(e.message, 'error'); return false; } }
   const vorschlag = passwortVorschlag();
   return !!(await formDialog({
-    titel: alt ? `${alt.name} — Konto` : (team ? 'Neues Teamkonto' : 'Neues Elternkonto'),
+    titel: alt ? `${alt.name} — Konto` : (team ? 'Neues Teamkonto' : (bezug ? `Zugang für ${bezug.name}` : 'Neues Elternkonto')),
     okLabel: alt ? 'Speichern' : 'Anlegen',
     inhalt: `
-      <div class="form-group"><label for="ko-name">Name</label><input type="text" class="form-control" id="ko-name" maxlength="80" value="${esc(alt ? alt.name : '')}" placeholder="${team ? 'Vor- und Nachname' : 'z. B. Maria Sommer'}" autocomplete="off"></div>
+      <div class="form-group"><label for="ko-name">Name</label><input type="text" class="form-control" id="ko-name" maxlength="80" value="${esc(alt ? alt.name : (bezug ? bezug.name : ''))}" placeholder="${team ? 'Vor- und Nachname' : 'z. B. Maria Sommer'}" autocomplete="off"></div>
       <div class="form-group"><label for="ko-user">Benutzername (damit meldet man sich an)</label><input type="text" class="form-control" id="ko-user" maxlength="40" value="${esc(alt ? alt.username : '')}" autocomplete="off" autocapitalize="none" spellcheck="false"></div>
       ${team ? `<div class="form-group"><label for="ko-rolle">Rolle</label>
         <select class="form-control" id="ko-rolle"${alt && alt.id === S.user.id ? ' disabled' : ''}>
@@ -58,9 +66,10 @@ async function kontoFormular(alt, opts = {}) {
         <div class="form-group" id="ko-rechte"><span class="form-label">Zusätzliche Rechte</span>
           ${KONTO_RECHTE.map(([k, n]) => `<label class="wahl wahl--zeile"><input type="checkbox" class="ko-recht" value="${k}"${alt && alt[k] ? ' checked' : ''}> ${n}</label>`).join('')}
           <div class="push-hint">Ohne Haken: Anwesenheit, Tagesnotizen, Vorrat, Nachrichten und Krankmeldungen — der Betreuungstag eben.</div></div>`
-      : `<div class="form-group"><label for="ko-familie">Familie</label>
-        <select class="form-control" id="ko-familie">${(familien || []).map(f => `<option value="${f.id}"${Number(alt ? alt.familie_id : opts.familieId) === f.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select>
-        <div class="push-hint">Das Konto sieht die Kinder dieser Familie — und nur diese.</div></div>`}
+      : (bezug ? `<p class="hinweis-box">Bezugsperson von <strong>${esc(bezug.familie)}</strong>. Was ${esc(bezug.name)} in der App sieht, legst du danach bei der Person fest (Haken) — voreingestellt: abholen, Kalender, Aushänge, Allergien.</p>`
+      : `<div class="form-group"><label for="ko-familie">Eltern in der Familie</label>
+        <select class="form-control" id="ko-familie">${alt ? `<option value=""${alt.familie_id ? '' : ' selected'}>— in keiner Familie Eltern —</option>` : ''}${(familien || []).map(f => `<option value="${f.id}"${Number(alt ? alt.familie_id : opts.familieId) === f.id ? ' selected' : ''}>${esc(f.name)}</option>`).join('')}</select>
+        <div class="push-hint">Als Eltern sieht das Konto die Kinder dieser Familie vollständig. Verbindungen als <strong>Bezugsperson</strong> weiterer Familien legst du dort bei den Bezugspersonen an („Vorhandenen Zugang verbinden").</div></div>`)}
       ${alt ? '' : `<div class="form-group"><label for="ko-pw">Startpasswort</label>
         <div class="feld-mit-knopf"><input type="text" class="form-control" id="ko-pw" maxlength="72" value="${esc(vorschlag)}" autocomplete="off" autocapitalize="none" spellcheck="false">
           <button type="button" class="btn btn-outline" id="ko-pw-neu" aria-label="Anderes Passwort vorschlagen">&#8635;</button></div>
@@ -72,6 +81,8 @@ async function kontoFormular(alt, opts = {}) {
         let selbst = false;
         $('ko-user').addEventListener('input', () => { selbst = true; });
         $('ko-name').addEventListener('input', () => { if (!selbst) $('ko-user').value = benutzernameVorschlag($('ko-name').value); });
+        // Ist der Name schon vorbelegt (Zugang für eine eingetragene Bezugsperson), gleich einen Benutzernamen vorschlagen
+        if ($('ko-name').value && !$('ko-user').value) $('ko-user').value = benutzernameVorschlag($('ko-name').value);
         wirePwField($('ko-pw'), $('ko-pw-reqs'));
         $('ko-pw').dispatchEvent(new Event('input'));
         $('ko-pw-neu').addEventListener('click', () => { $('ko-pw').value = passwortVorschlag(); $('ko-pw').dispatchEvent(new Event('input')); });
@@ -85,7 +96,8 @@ async function kontoFormular(alt, opts = {}) {
       const body = { name: feld(box, 'ko-name'), username: feld(box, 'ko-user') };
       if (!body.name || !body.username) { box.fehler('Bitte Name und Benutzername angeben.'); return false; }
       if (team) { body.role = feld(box, 'ko-rolle'); for (const [k] of KONTO_RECHTE) body[k] = !!box.querySelector(`.ko-recht[value="${k}"]`).checked; }
-      else { body.role = 'eltern'; body.familie_id = Number(feld(box, 'ko-familie')); if (!body.familie_id) { box.fehler('Bitte wähle die Familie.'); return false; } }
+      else if (bezug) { body.role = 'eltern'; body.bezug_id = bezug.id; }
+      else { body.role = 'eltern'; body.familie_id = Number(feld(box, 'ko-familie')) || null; if (!body.familie_id && !alt) { box.fehler('Bitte wähle die Familie.'); return false; } }
       if (alt) { await api('PUT', `/api/users/${alt.id}`, body); toast('Gespeichert', 'success'); return true; }
       body.password = feld(box, 'ko-pw');
       await api('POST', '/api/users', body);
@@ -165,15 +177,97 @@ async function familieFormular(alt) {
   return !!ok;
 }
 
+/**
+ * Angaben und Rechte einer Bezugsperson. `alt` = bestehende Person (sonst neu). Liefert true, wenn gespeichert wurde.
+ * Die Rechte gelten nur, wenn die Person einen Zugang hat — sie lassen sich aber schon vorher festlegen.
+ */
+async function bezugFormular(familie, alt) {
+  const b = alt || { abholen: true, rechte: { kalender: true, aushang: true, gesundheit: true } };
+  return !!(await formDialog({
+    titel: alt ? `${alt.name} — Bezugsperson` : `Neue Bezugsperson — ${familie.name}`,
+    okLabel: alt ? 'Speichern' : 'Anlegen',
+    breite: 560,
+    inhalt: `
+      <div class="form-row" style="grid-template-columns:1fr 1fr">
+        <div class="form-group"><label for="bz-name">Name</label><input type="text" class="form-control" id="bz-name" maxlength="80" value="${esc(b.name || '')}" placeholder="z. B. Helga Sommer" autocomplete="off"${b.konto ? ' readonly title="Der Name kommt vom Zugang dieser Person"' : ''}></div>
+        <div class="form-group"><label for="bz-beziehung">Wer ist das für das Kind?</label><input type="text" class="form-control" id="bz-beziehung" maxlength="60" value="${esc(b.beziehung || '')}" placeholder="z. B. Oma, Onkel, Nachbarin" autocomplete="off"></div>
+      </div>
+      <div class="form-group"><label for="bz-telefon">Telefon</label><input type="tel" class="form-control" id="bz-telefon" maxlength="40" value="${esc(b.telefon || '')}"></div>
+      <div class="form-group"><label for="bz-notiz">Notiz (freiwillig)</label><input type="text" class="form-control" id="bz-notiz" maxlength="300" value="${esc(b.notiz || '')}" placeholder="z. B. nur dienstags"></div>
+      <label class="wahl wahl--zeile"><input type="checkbox" id="bz-abholen"${b.abholen ? ' checked' : ''}> <strong>darf abholen</strong></label>
+      <label class="wahl wahl--zeile"><input type="checkbox" id="bz-notfall"${b.notfall ? ' checked' : ''}> im Notfall anrufen</label>
+      <div class="form-group bz-rechte"><span class="form-label">In der App ${b.konto ? `(Zugang „${esc(b.konto.username)}")` : '— gilt, sobald die Person einen Zugang hat'}</span>
+        ${BEZUG_RECHTE_TEXT.map(([recht, text]) => `<label class="wahl wahl--zeile"><input type="checkbox" class="bz-recht" value="${recht}"${(b.rechte || {})[recht] ? ' checked' : ''}> ${text}</label>`).join('')}
+        <div class="push-hint">Mit „darf abholen" bekommt die Person die Frage „Wer kann abholen?" und kann übernehmen. Alles Weitere nur mit Haken.</div></div>`,
+    beiOk: async (box) => {
+      if (!feld(box, 'bz-name')) { box.fehler('Bitte gib an, wie die Person heißt.'); return false; }
+      const body = { name: feld(box, 'bz-name'), beziehung: feld(box, 'bz-beziehung'), telefon: feld(box, 'bz-telefon'), notiz: feld(box, 'bz-notiz'),
+        abholen: box.querySelector('#bz-abholen').checked, notfall: box.querySelector('#bz-notfall').checked,
+        rechte: Object.fromEntries([...box.querySelectorAll('.bz-recht')].map(h => [h.value, h.checked])) };
+      if (alt) await api('PUT', `/api/familien/bezugspersonen/${alt.id}`, body); else await api('POST', `/api/familien/${familie.id}/bezugspersonen`, body);
+      toast(alt ? 'Gespeichert' : 'Bezugsperson angelegt', 'success');
+      return true;
+    },
+  }));
+}
+
+/** Was man mit einer Bezugsperson tun kann — ein Menü. Liefert true, wenn sich etwas geändert hat. */
+async function bezugAktionen(familie, b, opts = {}) {
+  const wahl = await choiceModal(`${b.beziehung ? b.beziehung + ' · ' : ''}${familie.name}${b.konto ? `\nZugang: ${b.konto.username}${b.konto.active ? '' : ' (gesperrt)'}` : '\nNoch ohne Zugang zur App.'}`, [
+    { value: 'aendern', label: '✏️  Angaben und Rechte ändern' },
+    ...(b.konto ? [{ value: 'konto', label: '👤  Zugang verwalten (Passwort, sperren, löschen)' }, { value: 'loesen', label: '✂️  Zugang von dieser Familie lösen (Eintrag bleibt)' }]
+      : [{ value: 'neu', label: '🔑  Zugang anlegen', primary: true }, { value: 'verbinden', label: '🔗  Vorhandenen Zugang verbinden' }]),
+    { value: 'weg', label: '🗑️  Bezugsperson entfernen', danger: true },
+  ], { title: b.name });
+  try {
+    if (wahl === 'aendern') return await bezugFormular(familie, b);
+    if (wahl === 'neu') return await kontoFormular(null, { bezug: { id: b.id, name: b.name, familie: familie.name } });
+    if (wahl === 'verbinden') {
+      // Jeder Zugang der Familienseite, der mit dieser Familie noch nicht verbunden ist — etwa die Eltern eines anderen Kindes
+      const konten = ((await api('GET', '/api/users')).users || []).filter(u => u.role === 'eltern' && u.familie_id !== familie.id && !(u.verbindungen || []).some(v => v.familie_id === familie.id));
+      if (!konten.length) { toast('Es gibt keinen Zugang, der sich verbinden ließe. Lege einen neuen an.', 'info'); return false; }
+      const kontoId = await choiceModal(`Welcher Zugang gehört zu ${b.name}?\n\nDas Konto sieht danach zusätzlich die Kinder von ${familie.name} — so weit die Haken reichen.`,
+        konten.map(u => ({ value: String(u.id), label: `${u.name} (${u.username})${(u.verbindungen || []).length ? ' — ' + u.verbindungen.map(v => (v.art === 'eltern' ? 'Eltern: ' : 'Bezugsperson: ') + v.familie).join(', ') : ' — ohne Familie'}` })),
+        { title: 'Zugang verbinden' });
+      if (!kontoId) return false;
+      await api('PUT', `/api/familien/bezugspersonen/${b.id}`, { konto_id: Number(kontoId) });
+      toast('Verbunden', 'success');
+      return true;
+    }
+    if (wahl === 'konto') {
+      const u = ((await api('GET', '/api/users')).users || []).find(x => x.id === b.konto.id);
+      return u ? await kontoAktionen(u, opts) : false;
+    }
+    if (wahl === 'loesen') {
+      if (!(await confirmModal(`Den Zugang „${b.konto.username}" von ${familie.name} lösen?\n\n${b.name} bleibt als Bezugsperson eingetragen (darf also weiter abholen), sieht die Kinder dieser Familie aber nicht mehr in der App. Der Zugang selbst bleibt bestehen.`, { okLabel: 'Lösen', danger: false }))) return false;
+      await api('PUT', `/api/familien/bezugspersonen/${b.id}`, { konto_id: null });
+      toast('Gelöst', 'success');
+      return true;
+    }
+    if (wahl === 'weg') {
+      if (!(await confirmModal(`${b.name} als Bezugsperson von ${familie.name} entfernen?\n\n${b.abholen ? 'Die Person darf dann nicht mehr abholen. ' : ''}${b.konto ? 'Ihr Zugang bleibt bestehen, sieht diese Familie aber nicht mehr.' : ''}`, { okLabel: 'Entfernen' }))) return false;
+      await api('DELETE', `/api/familien/bezugspersonen/${b.id}`);
+      toast('Entfernt', 'success');
+      return true;
+    }
+  } catch (e) { toast(e.message, 'error'); }
+  return false;
+}
+
 async function renderFamilien() {
   $app().innerHTML = layout('<div class="loading"><div class="spinner"></div></div>', 'familien');
   bindLayout();
-  const d = await seiteLaden(() => api('GET', '/api/familien'), () => renderFamilien());
+  const pflegen = darfKinder();
+  // Dazu die Zugänge der Familienseite, die zu KEINER laufenden Familie gehören (Familie gelöscht oder nie zugeordnet):
+  // Sie ruhen, bis die Leitung sie neu zuordnet oder löscht.
+  const d = await seiteLaden(async () => {
+    const [f, konten] = await Promise.all([api('GET', '/api/familien'), pflegen ? api('GET', '/api/users') : null]);
+    return f ? { familien: f.familien, ohne: ((konten && konten.users) || []).filter(u => u.role === 'eltern' && u.ohne_familie) } : null;
+  }, () => renderFamilien());
   if (!d) return;
   const main = document.querySelector('.main');
   if (!main) return;
-  const pflegen = darfKinder();
-  const karte = (f) => `<div class="card familie" data-familie="${f.id}" data-suchtext="${esc([f.name, ...f.kinder.map(k => k.vorname), ...f.eltern.map(e => e.name)].join(' '))}">
+  const karte = (f) => `<div class="card familie" data-familie="${f.id}" data-suchtext="${esc([f.name, ...f.kinder.map(k => k.vorname), ...f.eltern.map(e => e.name), ...f.bezugspersonen.map(b => b.name)].join(' '))}">
       <div class="karten-kopf"><h3>${esc(f.name)}</h3>
         ${pflegen ? `<span><button class="btn btn-sm btn-outline" data-akt="familie-aendern">Ändern</button> <button class="btn btn-sm btn-outline" data-akt="familie-weg" aria-label="Familie in den Papierkorb">&#128465;</button></span>` : ''}</div>
       ${f.notiz ? `<p class="familie-notiz">${textHtml(f.notiz)}</p>` : ''}
@@ -186,12 +280,25 @@ async function renderFamilien() {
             <span>${esc(e.name)}<small>${esc(e.username)}</small></span>
             ${!e.active ? '<span class="marke marke--aus">gesperrt</span>' : !e.passwort_selbst ? '<span class="marke marke--offen" title="Hat sich noch nicht angemeldet oder das Startpasswort noch nicht geändert">Startpasswort</span>' : ''}</button>`).join('') || leerHtml('noch kein Zugang')}
           ${pflegen ? '<button class="btn btn-sm btn-outline" data-akt="konto-neu">+ Zugang für Eltern</button>' : ''}</div>
+        <div><h4>Bezugspersonen</h4>
+          ${f.bezugspersonen.map(b => `<button type="button" class="familie-konto familie-bezug${b.konto && !b.konto.active ? ' familie-konto--aus' : ''}" data-bezug="${b.id}"${pflegen ? '' : ' disabled'}>
+            <span>${esc(b.name)}<small>${esc([b.beziehung, b.konto ? b.konto.username : 'ohne Zugang'].filter(Boolean).join(' · '))}</small></span>
+            <span class="familie-bezug-marken">${b.abholen ? '<span class="marke marke--gut" title="Darf abholen">&#128663;</span>' : ''}${b.notfall ? '<span class="marke marke--info" title="Im Notfall anrufen">&#128222;</span>' : ''}${b.konto && !b.konto.active ? '<span class="marke marke--aus">gesperrt</span>' : ''}</span></button>`).join('') || leerHtml('niemand eingetragen')}
+          ${pflegen ? '<button class="btn btn-sm btn-outline" data-akt="bezug-neu">+ Bezugsperson</button>' : ''}</div>
       </div></div>`;
+  const ohneFamilie = d.ohne.length ? `<div class="card familien-ohne" id="familien-ohne">
+      <h3>Zugänge ohne Familie</h3>
+      <p class="push-hint">Diese Zugänge gehören zu keiner laufenden Familie und kommen deshalb nicht in die App. Ordne sie wieder zu — oder lösche sie, wenn sie nicht mehr gebraucht werden.</p>
+      ${d.ohne.map(u => `<button type="button" class="familie-konto${u.active ? '' : ' familie-konto--aus'}" data-ohne="${u.id}">
+        <span>${esc(u.name)}<small>${esc(u.username)}${u.familie ? ' · Familie im Papierkorb: ' + esc(u.familie) : ''}</small></span>
+        <span class="marke marke--aus">ohne Familie</span></button>`).join('')}
+    </div>` : '';
   main.innerHTML = `<div class="seite">
     ${seitenKopf('&#128106; Familien', pflegen ? '<button class="btn btn-primary" id="familie-neu">Neue Familie</button>' : '')}
     ${pflegen ? '' : '<p class="hinweis-box">Hier siehst du, welche Kinder und Eltern zu welcher Familie gehören. Anlegen und ändern kann die Leitung.</p>'}
     ${d.familien.length > 5 ? `<div class="card">${listenSucheHtml('familien', 'Familie, Kind oder Elternteil suchen …')}</div>` : ''}
     <div class="familien-liste">${d.familien.map(karte).join('') || `<div class="card">${leerHtml('Noch keine Familie angelegt. Beginne mit „Neue Familie" — danach kommen die Kinder und die Zugänge der Eltern dazu.')}</div>`}</div>
+    ${ohneFamilie}
   </div>`;
   if (d.familien.length > 5) bindListenSuche('familien', '.familien-liste');
   document.getElementById('familie-neu')?.addEventListener('click', () => familieFormular(null));
@@ -201,12 +308,24 @@ async function renderFamilien() {
     if (b.dataset.akt === 'familie-aendern') familieFormular(f);
     else if (b.dataset.akt === 'kind-neu') { if (await kindFormular(null, f.id, null)) neu(); }
     else if (b.dataset.akt === 'konto-neu') { if (await kontoFormular(null, { familieId: f.id, familien: d.familien })) neu(); }
+    else if (b.dataset.akt === 'bezug-neu') { if (await bezugFormular(f, null)) neu(); }
     else if (b.dataset.akt === 'familie-weg') {
       const ok = await confirmModal(`${f.name} in den Papierkorb legen?\n\n${f.kinder.length ? `${f.kinder.map(k => k.vorname).join(', ')} ${f.kinder.length === 1 ? 'verschwindet' : 'verschwinden'} aus allen Listen. ` : ''}${f.eltern.length ? 'Die Zugänge der Eltern ruhen. ' : ''}Nichts wird gelöscht — die Leitung kann die Familie aus dem Papierkorb wiederherstellen.`, { okLabel: 'In den Papierkorb' });
       if (!ok) return;
       try { await api('DELETE', `/api/familien/${f.id}`); toast('Im Papierkorb', 'success'); neu(); } catch (e) { toast(e.message, 'error'); }
     }
   }));
+  main.querySelectorAll('[data-bezug]').forEach(b => b.addEventListener('click', async () => {
+    const f = d.familien.find(x => x.id === Number(b.closest('[data-familie]').dataset.familie));
+    const person = f.bezugspersonen.find(x => x.id === Number(b.dataset.bezug));
+    if (person && await bezugAktionen(f, person, { familien: d.familien })) neu();
+  }));
+  main.querySelectorAll('[data-ohne]').forEach(b => b.addEventListener('click', async () => {
+    const u = d.ohne.find(x => x.id === Number(b.dataset.ohne));
+    if (u && await kontoAktionen(u, { familien: d.familien })) neu();
+  }));
+  const ziel = zielNehmen('familie');
+  if (ziel && ziel.id) hervorheben(main.querySelector(`[data-familie="${ziel.id}"]`));
   main.querySelectorAll('[data-konto]').forEach(b => b.addEventListener('click', async () => {
     let konten;
     try { konten = (await api('GET', '/api/users')).users; } catch (e) { toast(e.message, 'error'); return; }

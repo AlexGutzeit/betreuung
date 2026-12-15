@@ -34,7 +34,8 @@ function ungelesen(db, user, familieId) {
 
 /** Ungelesenes über alle Fäden, die dieses Konto sieht — für den Zähler am Menü. */
 function ungelesenGesamt(db, user) {
-  if (rechte.istEltern(user)) return user.familie_id ? ungelesen(db, user, user.familie_id) : 0;
+  // Familienseite: alle Fäden, in denen das Konto mitschreiben darf (Eltern ihrer Familie; Bezugspersonen mit Haken)
+  if (rechte.istEltern(user)) return rechte.familienIds(db, user, 'nachrichten').reduce((summe, fid) => summe + ungelesen(db, user, fid), 0);
   if (!rechte.istTeam(user)) return 0;
   return db.prepare(`SELECT COUNT(*) AS n FROM nachrichten n JOIN familien f ON f.id = n.familie_id
     WHERE f.deleted_at IS NULL AND n.deleted_at IS NULL AND n.vom_team = 0
@@ -44,7 +45,7 @@ function ungelesenGesamt(db, user) {
 /** Bis wann die ANDERE Seite den Faden gelesen hat (der späteste Stand irgendeines Kontos dort). */
 function gegenseiteGelesenBis(db, familieId, ichBinTeam) {
   const z = ichBinTeam
-    ? db.prepare(`SELECT MAX(g.gelesen_bis) AS bis FROM nachricht_gelesen g JOIN users u ON u.id = g.user_id WHERE g.familie_id = ? AND u.role = 'eltern' AND u.familie_id = ?`).get(familieId, familieId)
+    ? db.prepare(`SELECT MAX(g.gelesen_bis) AS bis FROM nachricht_gelesen g JOIN users u ON u.id = g.user_id WHERE g.familie_id = ? AND u.role = 'eltern'`).get(familieId)
     : db.prepare(`SELECT MAX(g.gelesen_bis) AS bis FROM nachricht_gelesen g JOIN users u ON u.id = g.user_id WHERE g.familie_id = ? AND u.role != 'eltern'`).get(familieId);
   return (z && z.bis) || '';
 }
@@ -55,7 +56,7 @@ router.get('/', authenticate, (req, res) => {
   const db = getDb();
   const familien = rechte.istTeam(req.user)
     ? db.prepare('SELECT id, name FROM familien WHERE deleted_at IS NULL ORDER BY name COLLATE NOCASE').all()
-    : db.prepare('SELECT id, name FROM familien WHERE deleted_at IS NULL AND id = ?').all(req.user.familie_id || 0);
+    : rechte.verbindungen(db, req.user).filter(v => v.rechte.nachrichten).map(v => ({ id: v.familie_id, name: v.familie }));
   const faeden = familien.map(f => {
     const letzte = db.prepare('SELECT text, von_name, vom_team, created_at FROM nachrichten WHERE familie_id = ? AND deleted_at IS NULL ORDER BY id DESC LIMIT 1').get(f.id);
     const kinder = db.prepare('SELECT vorname FROM kinder WHERE familie_id = ? AND deleted_at IS NULL ORDER BY vorname COLLATE NOCASE').all(f.id).map(k => k.vorname);
@@ -68,7 +69,7 @@ router.get('/', authenticate, (req, res) => {
 
 function faden(db, req, res) {
   const f = db.prepare('SELECT id, name FROM familien WHERE id = ? AND deleted_at IS NULL').get(Number(req.params.familieId));
-  if (!f || !rechte.darfFamilie(req.user, f.id)) { res.status(404).json({ error: 'Diesen Faden gibt es nicht.' }); return null; }
+  if (!f || !rechte.darfFamilie(db, req.user, f.id, 'nachrichten')) { res.status(404).json({ error: 'Diesen Faden gibt es nicht.' }); return null; }
   return f;
 }
 
@@ -117,18 +118,24 @@ router.post('/:familieId', authenticate, (req, res) => {
   broadcast('nachrichten', req.headers['x-tab-id']);
   res.status(201).json({ id });
 
-  push.notifyUsers(db, team ? rechte.elternIds(db, f.id) : rechte.betreuungIds(db), 'nachrichten', {
+  push.notifyUsers(db, team ? rechte.familieKontoIds(db, f.id, 'nachrichten') : rechte.betreuungIds(db), 'nachrichten', {
     title: team ? `Nachricht von ${req.user.name}` : `${req.user.name} (${f.name})`,
     body: kurz(text, 140),
     url: `/#/nachrichten/${f.id}`, ziel: { art: 'nachricht', id: f.id },
   }, req.user.id);
+  // Schreibt eine Bezugsperson im Faden der Familie, lesen die Eltern mit — sie bekommen es auch gemeldet
+  if (!team && rechte.istBezugIn(db, req.user, f.id)) {
+    push.notifyUsers(db, rechte.elternIds(db, f.id), 'nachrichten', {
+      title: `${req.user.name} schreibt der Betreuung`, body: kurz(text, 140), url: `/#/nachrichten/${f.id}`, ziel: { art: 'nachricht', id: f.id },
+    }, req.user.id);
+  }
 });
 
 // Zurücknehmen bzw. entfernen
 router.delete('/nachricht/:id', authenticate, (req, res) => {
   const db = getDb();
   const n = db.prepare('SELECT * FROM nachrichten WHERE id = ? AND deleted_at IS NULL').get(req.params.id);
-  if (!n || !rechte.darfFamilie(req.user, n.familie_id)) return res.status(404).json({ error: 'Nachricht nicht gefunden' });
+  if (!n || !rechte.darfFamilie(db, req.user, n.familie_id, 'nachrichten')) return res.status(404).json({ error: 'Nachricht nicht gefunden' });
   const eigene = n.von_user === req.user.id;
   if (!eigene && !rechte.istLeitung(req.user)) return res.status(403).json({ error: 'Das ist nicht deine Nachricht.' });
   if (eigene && !rechte.istLeitung(req.user) && n.created_at <= gegenseiteGelesenBis(db, n.familie_id, !!n.vom_team)) {

@@ -19,6 +19,7 @@ const KATEGORIEN = [
   { id: 'nachrichten', name: 'Nachrichten',                 fuer: ['team', 'eltern'], icon: '/icons/cat-nachrichten.png' },
   { id: 'termine',     name: 'Termine und Erinnerungen',    fuer: ['team', 'eltern'], icon: '/icons/cat-termine.png' },
   { id: 'abwesenheit', name: 'Krank- und Abholmeldungen',   fuer: ['team'],           icon: '/icons/cat-absences.png' },
+  { id: 'abholen',     name: 'Abholen („Wer holt ab?")',     fuer: ['eltern'],         icon: '/icons/cat-abholen.png' },
   { id: 'vorrat',      name: 'Vorrat (bitte mitbringen)',   fuer: ['team', 'eltern'], icon: '/icons/cat-vorrat.png' },
   { id: 'tagesnotiz',  name: 'Tagesnotiz zu meinem Kind',   fuer: ['eltern'],         icon: '/icons/cat-tagesnotiz.png' },
   { id: 'notes',       name: 'Notizen',                     fuer: ['team'],           icon: '/icons/cat-notes.png' },

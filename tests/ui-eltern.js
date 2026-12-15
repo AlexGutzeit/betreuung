@@ -186,14 +186,18 @@
   t.ok('Allergie geändert — steht sofort im Steckbrief', /Erdnüsse, Haselnüsse/.test(await t.text(m)));
   await m.click('#kind-kontakte');
   await t.dialogAuf(m);
-  await t.klick(m, '+ Kontakt hinzufügen');
+  await t.klick(m, '+ Person hinzufügen');
   await m.evaluate(() => { const z = [...document.querySelectorAll('.kontakt-zeile')].pop(); const setze = (f, w) => { const el = z.querySelector(`[data-f="${f}"]`); el.value = w; }; setze('name', 'Jonas Sommer'); setze('beziehung', 'Onkel'); setze('telefon', '0000 777777'); });
   await t.klick(m, 'Speichern');
   await t.dialogZu(m);
   text = await t.text(m);
   t.ok('neuer Abholberechtigter steht im Steckbrief', /Jonas Sommer \(Onkel\)/.test(text), text.slice(0, 600));
   const kind = (await t.api(m, 'GET', `/api/kinder/${emma.id}`)).body.kind;
-  t.ok('beim Server: zwei Kontakte, der neue darf abholen', kind.kontakte.length === 2 && kind.kontakte[1].abholberechtigt === 1 && kind.allergien === 'Erdnüsse, Haselnüsse', kind.kontakte);
+  const onkel = kind.bezugspersonen.find(b => b.name === 'Jonas Sommer');
+  t.ok('beim Server: eine Bezugsperson mehr (drei), der neue darf abholen und hat keinen Zugang', kind.bezugspersonen.length === 3 && onkel && onkel.abholen === true && onkel.konto === null && kind.allergien === 'Erdnüsse, Haselnüsse', kind.bezugspersonen);
+  t.ok('… die Oma mit Zugang ist dabei unverändert geblieben (Zugang und Haken)', (() => { const o = kind.bezugspersonen.find(b => b.name === 'Helga Sommer'); return o && o.konto && o.abholen === true && o.rechte.tagesnotiz === true; })(), kind.bezugspersonen);
+  const paulKind = (await t.api(m, 'GET', '/api/kinder')).body.kinder.find(k => k.vorname === 'Paul');
+  t.ok('… und er gilt auch für das Geschwisterkind (die Liste gehört zur Familie)', paulKind.bezugspersonen.some(b => b.name === 'Jonas Sommer'));
   t.fehlerfrei();
 
   t.abschnitt('Stundennachweis');

@@ -57,8 +57,10 @@ async function kontoStammdatenKarte() {
       ${zeile('Name', d.name)}
       ${zeile('Benutzername', d.username)}
       ${zeile('Rolle', d.rolle)}
-      ${zeile('Familie', d.familie)}
-      ${zeile(d.kinder && d.kinder.length > 1 ? 'Kinder' : 'Kind', (d.kinder || []).join(', '))}
+      ${(d.verbindungen && d.verbindungen.length)
+        ? d.verbindungen.map(v => zeile(v.art === 'eltern' ? 'Eltern in' : 'Bezugsperson bei', `${v.familie}${v.kinder.length ? ' (' + v.kinder.join(', ') + ')' : ''}`)).join('')
+        : zeile('Familie', d.familie)}
+      ${(d.verbindungen || []).filter(v => v.rechte).map(v => zeile(`Dort darfst du`, v.rechte.length ? v.familie + ': ' + v.rechte.join('; ') : v.familie + ': nur abholen, wenn eingetragen')).join('')}
       ${d.rechte ? zeile('Zusätzliche Rechte', d.rechte.join(', ') || 'keine') : ''}
     </table>
     <p style="color:var(--text-light); font-size:.85rem; margin-bottom:0">

@@ -17,9 +17,10 @@
   const winter = await t.familie('Familie Winter', [{ vorname: 'Finn-GEHEIM', nachname: 'Winter', geburtsdatum: '2024-05-05', allergien: 'GEHEIM-ALLERGIE', hinweise: 'GEHEIM-HINWEIS', arzt: 'GEHEIM-ARZT' }],
     [{ username: 'wilma.geheim', name: 'Wilma GEHEIM-NAME' }]);
   const mama = sommer.eltern[0], wilma = winter.eltern[0], finn = winter.kinder[0], emma = sommer.kinder[0];
-  await t.req('PUT', `/api/kinder/${finn.id}/kontakte`, t.leitung, { kontakte: [{ name: 'GEHEIM-OMA', telefon: '0171 9999999', abholberechtigt: true }] });
+  const geheimOma = (await t.req('POST', `/api/familien/${winter.id}/bezugspersonen`, t.leitung, { name: 'GEHEIM-OMA', telefon: '0171 9999999', notiz: 'GEHEIM-NOTIZ', abholen: true })).body.bezugsperson;
+  await t.req('POST', `/api/familien/${sommer.id}/bezugspersonen`, t.leitung, { name: 'EIGEN-OMA', beziehung: 'Oma', abholen: true });
   await t.req('POST', '/api/abwesenheiten', wilma.token, { kind_id: finn.id, art: 'krank', von: heute, bis: b.tagPlus(heute, 3), kommentar: 'GEHEIM-KRANK' });
-  await t.req('POST', '/api/abholungen', wilma.token, { kind_id: finn.id, wer: 'GEHEIM-ABHOLER' });
+  const fremdeAbholung = (await t.req('POST', '/api/abholungen', wilma.token, { kind_id: finn.id, wer: 'GEHEIM-ABHOLER' })).body.id;
   await t.req('PUT', `/api/tag/${finn.id}`, t.leitung, { gebracht: '07:11', notiz: 'GEHEIM-TAG' });
   await t.req('PUT', `/api/tagesnotizen/${finn.id}/${heute}`, t.leitung, { text: 'GEHEIM-TAGESNOTIZ' });
   await t.req('POST', '/api/vorrat', t.leitung, { kind_id: finn.id, text: 'GEHEIM-VORRAT' });
@@ -58,7 +59,7 @@
     '/api/tagesnotizen', `/api/tagesnotizen?kind_id=${finn.id}`, '/api/vorrat', '/api/nachrichten', `/api/nachrichten/${sommer.id}`, '/api/bulletin',
     '/api/termine', `/api/termine?von=2020-01-01&bis=2021-12-31`, `/api/termine/${fest.id}`, '/api/badges', '/api/kontakte', '/api/kontakte/mein-profil',
     '/api/documents', `/api/documents?folder_id=${ordnerOffen.id}`, `/api/nachweis?kind_id=${emma.id}&monat=${monat}`, '/api/settings/betrieb', '/api/settings/weather',
-    '/api/auth/me', '/api/users/meine-stammdaten', '/api/users/meine-daten', '/api/push/prefs', '/api/avatare', '/api/legal'];
+    '/api/auth/me', '/api/users/meine-stammdaten', '/api/users/meine-daten', '/api/push/prefs', '/api/avatare', '/api/legal', `/api/familien/${sommer.id}/bezugspersonen`];
   for (const pfad of LESEN) {
     const r = await t.req('GET', pfad, mama.token, null, true);
     const text = r.puffer.toString('utf8');
@@ -69,6 +70,7 @@
   t.ok('Gegenprobe: Die Startseite der Mutter enthält ihr EIGENES Kind', JSON.stringify(r.body).includes('Emma'));
   r = await t.req('GET', '/api/kinder', mama.token, null, true);
   t.ok('Gegenprobe: … und dessen Allergie', r.puffer.toString().includes('EIGEN-ALLERGIE'));
+  t.ok('Gegenprobe: … und die eigene Bezugsperson', r.puffer.toString().includes('EIGEN-OMA'));
   r = await t.req('GET', '/api/kinder', t.leitung, null, true);
   t.ok('Gegenprobe: Der Suchbegriff taugt — beim Team steht das Geheime drin', VERBOTEN.test(r.puffer.toString()));
 
@@ -77,7 +79,10 @@
   const ZU = [
     ['GET', '/api/tag'], ['GET', `/api/tag?datum=${heute}`], ['PUT', `/api/tag/${emma.id}`], ['GET', '/api/familien'], ['POST', '/api/familien'],
     ['PUT', `/api/familien/${sommer.id}`], ['DELETE', `/api/familien/${sommer.id}`], ['POST', '/api/kinder'], ['DELETE', `/api/kinder/${emma.id}`],
-    ['GET', `/api/kinder/${finn.id}`], ['PUT', `/api/kinder/${finn.id}`], ['PUT', `/api/kinder/${finn.id}/kontakte`],
+    ['GET', `/api/kinder/${finn.id}`], ['PUT', `/api/kinder/${finn.id}`], ['GET', `/api/familien/${winter.id}/bezugspersonen`], ['POST', `/api/familien/${winter.id}/bezugspersonen`],
+    ['PUT', `/api/familien/bezugspersonen/${geheimOma.id}`], ['DELETE', `/api/familien/bezugspersonen/${geheimOma.id}`],
+    ['POST', '/api/abholungen/anfrage', { kind_id: finn.id }], ['POST', `/api/abholungen/${fremdeAbholung}/uebernehmen`], ['POST', `/api/abholungen/${fremdeAbholung}/freigeben`],
+    ['DELETE', `/api/abholungen/${fremdeAbholung}`],
     ['GET', '/api/users'], ['GET', '/api/users/list'], ['POST', '/api/users'], ['PUT', `/api/users/${mama.id}`], ['POST', `/api/users/${mama.id}/reset-password`],
     ['POST', `/api/users/${wilma.id}/deactivate`], ['DELETE', `/api/users/${wilma.id}`],
     ['GET', '/api/settings'], ['PUT', '/api/settings'], ['GET', '/api/audit'], ['GET', '/api/audit/export'], ['GET', '/api/backup/download'], ['GET', '/api/backup/empfaenger'],
@@ -92,12 +97,15 @@
     ['POST', '/api/documents/folders'], ['PUT', `/api/documents/folders/${ordnerIntern.id}`], ['DELETE', `/api/documents/folders/${ordnerOffen.id}`],
     ['GET', `/api/kontakte/${wilma.id}/vcard`], ['GET', '/api/debug/sse'],
   ];
-  for (const [methode, pfad] of ZU) {
-    const a = await t.req(methode, pfad, mama.token, methode === 'GET' || methode === 'DELETE' ? null : { name: 'x', text: 'x', title: 'x', titel: 'x', datum: heute, password: 'Neues-Pw-99!', kontakte: [], kind_id: emma.id });
+  for (const [methode, pfad, eigen] of ZU) {
+    const a = await t.req(methode, pfad, mama.token, methode === 'GET' || methode === 'DELETE' ? null : { name: 'x', text: 'x', title: 'x', titel: 'x', datum: heute, password: 'Neues-Pw-99!', kind_id: emma.id, ...(eigen || {}) });
     t.ok(`${methode} ${pfad} → ${a.status}`, a.status === 403 || a.status === 404, JSON.stringify(a.body).slice(0, 160));
   }
   r = await t.req('GET', `/api/documents/${dokIntern}/download`, t.leitung, null, true);
   t.ok('Gegenprobe: Das Team bekommt die interne Datei (die Sperre oben lag also an der Regel, nicht an der Datei)', r.status === 200 && r.puffer.toString() === 'INTERN-DATEIINHALT', r.status);
+  t.ok('Gegenprobe: Die fremde Bezugsperson und die fremde Abholmeldung stehen unverändert da',
+    t.db().prepare('SELECT name FROM bezugspersonen WHERE id = ?').get(geheimOma.id).name === 'GEHEIM-OMA' && t.db().prepare('SELECT COUNT(*) AS n FROM bezugspersonen').get().n === 2
+    && t.db().prepare('SELECT wer, status FROM abholungen WHERE id = ?').get(fremdeAbholung).wer === 'GEHEIM-ABHOLER');
   t.ok('Gegenprobe: Nichts davon hat etwas verändert (Familie, Kinder, Konten, Aushänge, Termine unversehrt)',
     t.db().prepare('SELECT COUNT(*) AS n FROM familien WHERE deleted_at IS NULL').get().n === 2 && t.db().prepare('SELECT COUNT(*) AS n FROM kinder WHERE deleted_at IS NULL').get().n === 2
     && t.db().prepare('SELECT COUNT(*) AS n FROM users WHERE COALESCE(active,1) = 1').get().n === 5 && t.db().prepare('SELECT COUNT(*) AS n FROM bulletin_entries').get().n === 2

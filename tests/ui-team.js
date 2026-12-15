@@ -269,7 +269,9 @@
   t.ok('die Rückfrage nennt, was passiert (Mia verschwindet aus den Listen)', /Mia verschwindet/.test(d), d);
   await l.click('.modal-overlay [data-act="ok"]');
   await t.dialogZu(l); await t.geladen(l);
-  t.ok('weg aus der Familienliste und aus der Kinderliste', !/Familie Probe/.test(await t.text(l)) && !(await t.api(l, 'GET', '/api/kinder')).body.kinder.some(k => k.vorname === 'Mia'));
+  t.ok('weg aus der Familienliste und aus der Kinderliste', !(await l.$(`[data-familie="${fam.id}"]`)) && !(await t.api(l, 'GET', '/api/kinder')).body.kinder.some(k => k.vorname === 'Mia'));
+  const ohne = await t.text(l, '#familien-ohne');
+  t.ok('ihr Zugang steht solange unter „Zugänge ohne Familie" — mit dem Hinweis, wo die Familie liegt', /Tina/.test(ohne) && /Familie im Papierkorb: Familie Probe/.test(ohne), ohne);
   await t.gehe(l, 'papierkorb');
   t.ok('liegt im Papierkorb', /Familie Probe/.test(await t.text(l)));
   await l.click(`.pk-zeile[data-art="familie"][data-id="${fam.id}"] [data-akt="zurueck"]`);

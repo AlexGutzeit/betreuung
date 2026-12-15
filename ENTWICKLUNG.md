@@ -46,8 +46,14 @@ tests/               je Datei ein eigenständiges Prüfprogramm
 
 ### Daten
 
-- `familien` → `kinder` (mit `kind_kontakte`); `users.familie_id` verbindet Elternkonten mit ihrer Familie.
-- Je Kind und Tag: `anwesenheit` (gebracht/abgeholt), `tagesnotizen`, `abholungen` (wer holt heute ab).
+- `familien` → `kinder`; `users.familie_id` nennt die Familie, in der ein Konto **Eltern** ist (höchstens eine).
+- `bezugspersonen`: Menschen rund um eine Familie (n:m zwischen Familie und Person). `user_id` ist freiwillig —
+  ohne ist es nur ein Eintrag („darf abholen", „im Notfall anrufen"), mit ist es eine **Verbindung** dieses
+  Kontos zu dieser Familie, mit eigenen Haken (`abholen`, `r_kalender`, `r_aushang`, `r_gesundheit`, `r_melden`,
+  `r_nachrichten`, `r_tagesnotiz`). Bis Dezember 2026 standen Kontakte je Kind (`kind_kontakte`);
+  `kontakteUmziehen()` zieht einen älteren Stand beim Start um.
+- Je Kind und Tag: `anwesenheit` (gebracht/abgeholt), `tagesnotizen`, `abholungen` — EINE Zeile je Kind und Tag:
+  entweder steht fest, wer kommt (`status = 'fest'`), oder es läuft eine Anfrage (`'offen'`).
 - `kind_abwesenheit` (krank, Urlaub, sonst), `vorrat` (Bitten), `termine` mit `termin_serien`,
   `termin_zusagen` und `termin_beitraege` (wer bringt was), `nachrichten` mit `nachricht_gelesen`,
   `bulletin_entries` mit `bulletin_gelesen`.
@@ -62,6 +68,35 @@ Tag 23 oder 25 Stunden lang. Zeitstempel der Datenbank (`created_at` …) sind d
 nie ein zweiter Prozess dieselbe Datei beschreiben — der letzte Schreiber gewinnt und überschreibt den anderen.
 Hilfsskripte arbeiten deshalb auf einer Kopie oder bei gestopptem Server.
 
+### Verbindungen: Eltern und Bezugspersonen
+
+Die Rolle `eltern` meint die ganze **Familienseite** — Eltern wie Bezugspersonen. Was ein solches Konto darf,
+hängt nicht an der Rolle, sondern an seinen **Verbindungen** (`rechte.verbindungen(db, user)`): als Eltern
+einer Familie (alles) und/oder als Bezugsperson anderer Familien (je Haken). Daraus folgt für jede Route:
+
+- **Nie „die Familie des Kontos"** annehmen — es kann mehrere geben. Immer fragen: *in welcher Familie* und
+  *mit welchem Recht* — `kinderVon(db, user, recht)`, `kindFuer(db, user, kindId, recht)`,
+  `darfFamilie(db, user, familieId, recht)`.
+- Was **für die Familie** gilt (Aushang bestätigen, zum Fest zusagen, Mitbring-Liste, Vorrat, Steckbrief und
+  Bezugspersonen pflegen, „Wer kann abholen?" fragen), tun nur die **Eltern**: `istElternIn()` /
+  `elternFamilien()`. Eine Bezugsperson liest dort mit.
+- Meldungen an „die Familie" gehen an `familieKontoIds(db, familieId, recht)` — Eltern und die Bezugspersonen
+  mit diesem Haken. Tut eine Bezugsperson etwas für die Familie (krank melden, Nachricht schreiben), erfahren
+  es zusätzlich die Eltern.
+- Ein Konto **ohne Verbindung zu einer laufenden Familie ruht** (`kontoRuht`): keine Anmeldung, laufende
+  Sitzungen enden. Das trifft Eltern einer Familie im Papierkorb genauso wie eine Bezugsperson, deren Eintrag
+  die Eltern entfernt haben.
+- Die Oberfläche bekommt mit Anmeldung und `/api/auth/me` eine Kurzfassung (`ist_eltern`, `f_rechte`) für Menü
+  und Seitenwahl, und je Kind `art` und `rechte`. Ändert sich an den Familien etwas, holt sie sich das neu
+  (Signal `familien`). **Geprüft wird trotzdem am Server** — die Oberfläche blendet nur aus.
+- Rechte und Zugänge vergibt nur das Team; die Eltern pflegen Namen, Telefon, „darf abholen" und „Notfall".
+
+**Abholanfrage.** `POST /api/abholungen/anfrage` legt die offene Zeile an und meldet an alle mit `abholen`;
+`…/:id/uebernehmen` setzt sie mit `WHERE status = 'offen'` auf „fest" — wer zu spät kommt, ändert nichts und
+bekommt 409 mit dem Namen des Schnelleren. `…/freigeben` macht sie wieder offen. Fragt das **Team**, geht die
+Meldung ohne Kategorie raus (kommt also immer an). Der Zeitplaner erinnert einmal
+(`abholanfragenErinnern`, Einstellung `abholanfrage_erinnerung_min`, 0 = aus).
+
 ### Löschen
 
 Was aufbewahrt werden muss, hängt hier am **Kind** und an der **Familie** (Anwesenheit, Stundennachweis,
@@ -70,10 +105,15 @@ Abwesenheiten) — nicht am Konto. Daraus folgt, wer wie gelöscht wird:
 1. **Familien, Kinder, Termine, Abwesenheiten, Nachrichten: Papierkorb** (`deleted_at`). Rückholbar durch die
    Leitung. Die Elternkonten einer Familie im Papierkorb *ruhen* (`rechte.kontoRuht`) — sie kommen nicht mehr
    in die App, sind nach dem Wiederherstellen aber unverändert da. Endgültig aus dem Papierkorb entfernt nur
-   der Administrator; `konto-loeschen.js` zeigt vorher, was mitgeht.
+   der Administrator; `konto-loeschen.js` zeigt vorher, was mitgeht. **Die Zugänge gehen dabei nicht mit:**
+   Elternkonten verlieren nur die Familie (`familie_id = NULL`), Bezugspersonen nur diese Verbindung. Wer danach
+   zu keiner Familie gehört, steht unter „Familien" als „Zugang ohne Familie" und lässt sich neu zuordnen.
+   Verlässt ein Elternkonto seine Familie, gehen seine Lesevermerke an den Aushängen mit der alten Familie
+   (`familieVerlassen`) — sonst gälte die neue Familie als „hat bestätigt".
 2. **Konten: einfach löschen** (Leitung und Administrator, `DELETE /api/users/:id`). An einem Zugang hängt
    nichts, was bleiben müsste: Die eigenen Notizen gehen mit, Aushänge, Nachrichten und Termine bleiben stehen,
-   die Kinder sowieso. In einer Zeiterfassung wäre das anders — dort hängen die gearbeiteten Stunden am Konto.
+   die Kinder sowieso. Der **Eintrag** einer Bezugsperson bleibt, wenn ihr Zugang gelöscht wird — sie darf ja
+   weiter abholen. In einer Zeiterfassung wäre das anders — dort hängen die gearbeiteten Stunden am Konto.
 3. **Sperren** eines Kontos ist nur für „vorübergehend nicht": kein Zugang, nichts wird gelöscht, jederzeit
    aufhebbar. (Im Code heißt das `active = 0` und `/deactivate`.)
 
@@ -100,7 +140,8 @@ Die Regel dahinter: **Ein Zähler steht an dem Menüpunkt, auf dessen Seite man 
 stehen und niemand weiß, warum.
 
 **Push** hat Kategorien, die jeder für sich abschalten kann (`push.js → KATEGORIEN`). Ausnahme sind Meldungen
-mit `dringend: true` — „Betreuung fällt aus" kommt immer an.
+**ohne Kategorie** — „Betreuung fällt aus" und die Abholbitte der Betreuung kommen immer an. (`dringend: true`
+betrifft nur die Zustellung: sofort statt akkuschonend.)
 
 ### Zeitplaner
 

@@ -12,8 +12,10 @@ async function renderNachrichten() {
   if (!d) return;
   const main = document.querySelector('.main');
   if (!main) return;
-  // Eltern haben genau einen Faden — die Übersicht wäre nur ein Umweg
-  if (istEltern()) {
+  // Die Familienseite hat meist genau einen Faden — die Übersicht wäre nur ein Umweg. Wer mit mehreren Familien
+  // verbunden ist (Eltern der einen, Bezugsperson einer anderen, mit dem Recht zu schreiben), wählt hier.
+  S._faedenZahl = d.faeden.length;
+  if (istEltern() && d.faeden.length <= 1) {
     // replace statt navigate: Die Übersicht soll nicht im Verlauf stehen — sonst führte „Zurück" hierher und
     // gleich wieder nach vorn. Der Adresswechsel ruft den Faden über die Seitenwahl auf.
     if (d.faeden.length) { window.location.replace('#/nachrichten/' + d.faeden[0].familie_id); return; }
@@ -22,7 +24,8 @@ async function renderNachrichten() {
   }
   main.innerHTML = `<div class="seite">
     ${seitenKopf('&#128172; Nachrichten')}
-    <p class="hinweis-box">Je Familie ein Faden — die Eltern schreiben „der Betreuung", und im Team liest jeder mit. Wer allen Familien etwas sagen will, schreibt einen <a href="#/bulletin">Aushang</a>.</p>
+    ${istEltern() ? '<p class="hinweis-box">Du bist mit mehreren Familien verbunden — je Familie ein Faden mit der Betreuung.</p>'
+      : '<p class="hinweis-box">Je Familie ein Faden — die Eltern schreiben „der Betreuung", und im Team liest jeder mit. Wer allen Familien etwas sagen will, schreibt einen <a href="#/bulletin">Aushang</a>.</p>'}
     <div class="card faeden">
       ${d.faeden.map(f => `<a class="faden-zeile${f.ungelesen ? ' faden-zeile--neu' : ''}" href="#/nachrichten/${f.familie_id}">
         <span class="faden-kopf"><strong>${esc(f.familie)}</strong>${f.kinder.length ? ` <span class="faden-kinder">${f.kinder.map(esc).join(', ')}</span>` : ''}
@@ -65,9 +68,9 @@ async function renderFaden(familieId) {
   _faden = { familieId, nachrichten: d.nachrichten, mehr: d.mehr };
   const eltern = istEltern();
   main.innerHTML = `<div class="seite faden-seite">
-    ${eltern ? '' : '<p class="zurueck"><a href="#/nachrichten">&larr; Alle Familien</a></p>'}
+    ${eltern && (S._faedenZahl || 0) <= 1 ? '' : `<p class="zurueck"><a href="#/nachrichten">&larr; ${eltern ? 'Alle Fäden' : 'Alle Familien'}</a></p>`}
     <div class="card faden-karte">
-      <div class="faden-titel"><h2>${eltern ? '&#128172; Nachrichten an die Betreuung' : esc(d.familie)}</h2>
+      <div class="faden-titel"><h2>${eltern ? '&#128172; Nachrichten an die Betreuung' + ((S._faedenZahl || 0) > 1 ? ' — ' + esc(d.familie) : '') : esc(d.familie)}</h2>
         ${d.kinder.length && !eltern ? `<span class="faden-kinder">${d.kinder.map(esc).join(', ')}</span>` : ''}</div>
       ${eltern ? '<p class="push-hint">Was du hier schreibst, liest das ganze Betreuungsteam — und auch der andere Elternteil, wenn er ein eigenes Konto hat. Dringendes am Morgen (krank, wer holt ab) meldest du am schnellsten über die Startseite.</p>' : ''}
       ${d.mehr ? '<button type="button" class="btn btn-sm btn-outline faden-aeltere" id="faden-aeltere">Ältere Nachrichten laden</button>' : ''}

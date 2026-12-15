@@ -65,7 +65,7 @@ function nachweis(db, kind, monat) {
 
 function anfrage(req, res) {
   const db = getDb();
-  const kind = rechte.kindFuer(db, req.user, req.query.kind_id);
+  const kind = rechte.kindFuer(db, req.user, req.query.kind_id, 'tagesnotiz');
   if (!kind) { res.status(404).json({ error: 'Kind nicht gefunden' }); return null; }
   const monat = String(req.query.monat || berlinHeute().slice(0, 7));
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(monat)) { res.status(400).json({ error: 'Monat: erwartet JJJJ-MM.' }); return null; }

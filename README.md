@@ -16,26 +16,42 @@ bei geschlossener App. Ein einzelner Node-Prozess mit einer SQLite-Datei — kei
 
 - **Startseite je Kind:** was heute und morgen ansteht, was mitzubringen ist, ob die Betreuung geschlossen hat.
 - **Krank oder Urlaub melden** — eine Mitteilung, keine Genehmigung. Das Team bekommt sofort eine Meldung.
-- **„Wer holt ab?"** — heute holt Oma ab; die Abholberechtigten aus dem Steckbrief stehen zur Auswahl.
+- **„Wer holt ab?"** — heute holt Oma ab; wer abholen darf, steht zur Auswahl. Steht es noch nicht fest:
+  **„Alle fragen"** schickt die Frage an alle der Familie, die abholen dürfen — wer zuerst „Ich hole ab"
+  tippt, hat es, und alle (auch die Betreuung) sehen es sofort. Klappt es doch nicht: „Kann doch nicht",
+  und die Frage ist wieder offen.
 - **Aushänge** lesen und, wenn erbeten, mit einem Tipp bestätigen („zur Kenntnis genommen").
 - **Nachrichten** an die Betreuung: ein Faden je Familie. Eltern untereinander schreiben sich hier nicht.
 - **Kalender** mit Terminen, Schließtagen, Feiertagen und Geburtstagen; zu Festen zu- oder absagen und
   eintragen, was man mitbringt („Kuchen bringen wir").
 - **Bitte mitbringen:** Windeln, Wechselwäsche … — abhaken, wenn es gebracht ist.
 - **Tagesnotiz:** wie das Kind gegessen und geschlafen hat, ein paar Zeilen vom Tag.
-- **Steckbrief** des eigenen Kindes ansehen; Allergien, Hinweise, Kinderarzt und Kontakte selbst aktuell halten.
+- **Steckbrief** des eigenen Kindes ansehen; Allergien, Hinweise und Kinderarzt selbst aktuell halten.
+- **Bezugspersonen** der Familie pflegen: Großeltern, Onkel, Nachbarn, Freunde — wer abholen darf und wen die
+  Betreuung im Notfall anruft. Die Liste gilt für alle Kinder der Familie.
 - **Stundennachweis** je Monat, auch als PDF.
+
+**Für Bezugspersonen** (Oma, Onkel, Freundin der Familie — wenn sie einen eigenen Zugang bekommen)
+
+- Sehen die Kinder der Familie, mit der sie verbunden sind, und bekommen die Frage **„Wer kann abholen?"** —
+  ein Tipp auf „Ich hole ab" genügt. Sie können auch von sich aus sagen, dass sie kommen.
+- Alles Weitere nur, wenn die Leitung es für diese Person anhakt: Kalender, Aushänge und Dokumente,
+  Allergien im Steckbrief, krank melden, Nachrichten, Tagesnotiz und Stundennachweis.
+- Eine Bezugsperson braucht keinen Zugang: Ohne steht sie einfach in der Liste „darf abholen".
 
 **Für das Team**
 
 - **Heute:** wer wird erwartet, wer ist da, wer fehlt. „Ist da" und „Abgeholt" mit einem Tipp, mit Rückgängig.
+- **Abholen lassen:** Ein Kind hat Fieber — ein Tipp benachrichtigt alle der Familie, die abholen dürfen.
+  Diese Meldung kommt immer an, auch wenn jemand die Abhol-Meldungen sonst abgeschaltet hat. Reagiert
+  niemand, erinnert die App nach einer einstellbaren Zeit (Vorgabe 15 Minuten) noch einmal.
 - **Krank-/Urlaubsmeldungen** der Eltern sehen und abhaken; Monatsübersicht „wer fehlt wann".
 - **Kalender** pflegen: Termine, Serien, „was sollen die Kinder mitbringen" (Erinnerung am Vorabend),
   Zusagen einsammeln. **„Betreuung fällt aus"** benachrichtigt sofort alle.
 - **Aushänge** schreiben — auch nur fürs Team, mit Lesestand je Familie. Für „Krankheit in der Gruppe" gibt es
   eine Vorlage **ohne Namen**.
-- **Familien, Kinder und Zugänge** verwalten; Steckbrief mit gebuchten Zeiten, Allergien, Notfallkontakten,
-  Abholberechtigten und Einwilligungen.
+- **Familien, Kinder und Zugänge** verwalten; Steckbrief mit gebuchten Zeiten, Allergien und Einwilligungen.
+  Je Familie: Eltern, Kinder und **Bezugspersonen** — mit oder ohne Zugang, je Person eigene Haken.
 - **Vorrat:** Eltern um etwas bitten, Gebrachtes abhaken.
 - **Notizen** (gemeinsam und live bearbeitbar, mit Zeichnungen), **Dokumente** (einzelne Ordner lassen sich
   für Eltern freigeben), **Kontakte**.
@@ -58,9 +74,16 @@ Chat der Eltern untereinander.
 | **Administrator** | Technik | alles, dazu Protokoll, endgültiges Leeren des Papierkorbs, Sicherungen |
 | **Leitung** | Tagesmutter / Tagesvater | alles Fachliche: Familien, Konten (anlegen, sperren, löschen), Einstellungen, Papierkorb |
 | **Betreuer/in** | Mitarbeitende, Vertretung | den Betreuungstag (Anwesenheit, Tagesnotiz, Vorrat, Nachrichten, Krankmeldungen); einzeln zuschaltbar: Aushänge, Kalender, Dokumente, Kinder und Familien |
-| **Eltern** | je Elternteil ein Zugang | sehen nur die Kinder der eigenen Familie |
+| **Eltern** | je Elternteil ein Zugang | sehen nur die Kinder der eigenen Familie — dort alles |
+| **Bezugsperson** | Oma, Onkel, Freundin der Familie | sieht die Kinder der Familie, mit der sie verbunden ist, und darf abholen; alles Weitere je Haken |
 
 Kinder sind Einträge, keine Konten. Die Regeln stehen an einer Stelle: [`rechte.js`](rechte.js).
+
+**Familien und Verbindungen.** Zu einer Familie gehören 1–n Eltern, 1–n Kinder und 0–n Bezugspersonen.
+Ein Zugang kann **mehrere Verbindungen** haben: Die Eltern des einen Kindes können Bezugsperson eines anderen
+sein — ein Konto, eine Anmeldung, auf der Startseite stehen alle Kinder mit dem Vermerk, wozu sie gehören.
+Wird eine Familie endgültig gelöscht, **bleiben ihre Zugänge bestehen**; sie gehören dann zu keiner Familie,
+kommen so lange nicht in die App und lassen sich unter „Familien" neu zuordnen (oder löschen).
 
 ## Loslegen
 

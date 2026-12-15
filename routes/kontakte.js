@@ -40,7 +40,8 @@ function sichtbar(db, u, betrachter) {
   if (eltern) {
     if (rechte.kontoRuht(db, u)) return null;
     // Andere Familien sehen Eltern nur mit Haken; die eigene Familie und das Team immer
-    const eigeneFamilie = betrachter.role === 'eltern' && betrachter.familie_id === u.familie_id;
+    // „eigene Familie": Wer mit einer Familie verbunden ist (als Eltern oder Bezugsperson), sieht deren übrige Konten
+    const eigeneFamilie = betrachter.role === 'eltern' && rechte.teilenFamilie(db, betrachter, u);
     if (!betrachterTeam && !eigeneFamilie && !selbst && !p.zeigen) return null;
   }
   // Wer sieht hinterlegte Kontaktdaten ohne Haken? Das Team die der Eltern und der Kollegen; man selbst die eigenen.
@@ -52,9 +53,14 @@ function sichtbar(db, u, betrachter) {
     email: p.email && (immer || p.email_zeigen) ? p.email : null,
   };
   if (eltern) {
-    aus.familie_id = u.familie_id;
-    aus.familie = (db.prepare('SELECT name FROM familien WHERE id = ?').get(u.familie_id) || {}).name || '';
-    aus.kinder = db.prepare('SELECT vorname FROM kinder WHERE familie_id = ? AND deleted_at IS NULL ORDER BY vorname COLLATE NOCASE').all(u.familie_id).map(k => k.vorname);
+    // Unter welcher Familie steht das Konto in der Liste? Dort, wo es Eltern ist — sonst bei der (ersten) Familie,
+    // deren Bezugsperson es ist.
+    const verb = rechte.verbindungen(db, u);
+    const v = verb.find(x => x.art === 'eltern') || verb[0];
+    aus.familie_id = v ? v.familie_id : null;
+    aus.familie = v ? v.familie : '';
+    aus.bezugsperson = !!v && v.art === 'bezug';
+    aus.kinder = v ? db.prepare('SELECT vorname FROM kinder WHERE familie_id = ? AND deleted_at IS NULL ORDER BY vorname COLLATE NOCASE').all(v.familie_id).map(k => k.vorname) : [];
     aus.in_liste = !!p.zeigen;   // für das Team: steht diese Person auch für andere Familien drin?
   }
   aus.vcard = !!(aus.telefon || aus.email);

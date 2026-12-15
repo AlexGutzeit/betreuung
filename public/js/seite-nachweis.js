@@ -12,8 +12,9 @@ async function renderNachweis() {
   const heute = heuteIso();
   if (!_nachweisMonat) _nachweisMonat = heute.slice(0, 7);
   const d = await seiteLaden(async () => {
-    const kinder = ((await api('GET', '/api/kinder')) || {}).kinder;
-    if (!kinder) return null;
+    const alle = ((await api('GET', '/api/kinder')) || {}).kinder;
+    if (!alle) return null;
+    const kinder = kinderMitRecht(alle, 'tagesnotiz');   // der Nachweis gehört zum Haken „Tagesnotiz"; Eltern haben ihn immer
     if (!kinder.some(k => k.id === S._nachweisKind)) S._nachweisKind = kinder.length ? kinder[0].id : null;
     const n = S._nachweisKind ? await api('GET', `/api/nachweis?kind_id=${S._nachweisKind}&monat=${_nachweisMonat}`) : null;
     return { kinder, n };
@@ -81,7 +82,7 @@ async function renderKontakte() {
       ${avatarHtml(k, 48, 'initialen')}
       <div class="kontakt-text">
         <strong>${esc(k.name)}</strong>${k.selbst ? ' <span class="marke">das bist du</span>' : ''}
-        <div class="kontakt-rolle">${k.team ? roleName(k.role) : `${esc(k.familie)}${k.kinder && k.kinder.length ? ' · ' + (k.kinder.length === 1 ? 'Kind: ' : 'Kinder: ') + k.kinder.map(esc).join(', ') : ''}`}
+        <div class="kontakt-rolle">${k.team ? roleName(k.role) : `${k.bezugsperson ? 'Bezugsperson · ' : ''}${esc(k.familie)}${k.kinder && k.kinder.length ? ' · ' + (k.kinder.length === 1 ? 'Kind: ' : 'Kinder: ') + k.kinder.map(esc).join(', ') : ''}`}
           ${istTeam() && !k.team && !k.in_liste ? ' <span class="marke marke--aus" title="Andere Familien sehen diesen Eintrag nicht">nur fürs Team sichtbar</span>' : ''}</div>
         ${k.info ? `<div class="kontakt-info">${textHtml(k.info)}</div>` : ''}
         <div class="kontakt-wege">${k.telefon ? tel(k.telefon) : ''}${k.email ? `<a href="mailto:${esc(k.email)}">&#9993;&#65039; ${esc(k.email)}</a>` : ''}
@@ -131,7 +132,7 @@ async function renderPapierkorb() {
     ${seitenKopf('&#128465;&#65039; Papierkorb')}
     <p class="hinweis-box">Was hier liegt, ist aus allen Listen verschwunden, aber noch da. Familien und Kinder bleiben, bis ein Administrator sie endgültig löscht; Termine und Abwesenheiten räumt die App nach einem Jahr von selbst ab.</p>
     ${leer ? `<div class="card">${leerHtml('Der Papierkorb ist leer.')}</div>` : `
-      ${d.familien.length ? abschnitt('Familien', d.familien.map(f => zeile('familie', f, f.name, `${f.kinder.length ? esc(f.kinder.join(', ')) : 'ohne Kinder'} · ${f.konten} ${f.konten === 1 ? 'Elternkonto ruht' : 'Elternkonten ruhen'}`, true)).join('')) : ''}
+      ${d.familien.length ? abschnitt('Familien', d.familien.map(f => zeile('familie', f, f.name, `${f.kinder.length ? esc(f.kinder.join(', ')) : 'ohne Kinder'} · ${f.konten} ${f.konten === 1 ? 'Zugang wartet' : 'Zugänge warten'}`, true)).join('')) : ''}
       ${d.kinder.length ? abschnitt('Kinder', d.kinder.map(k => zeile('kind', k, k.name, esc(k.familie), true)).join('')) : ''}
       ${d.termine.length ? abschnitt('Termine', d.termine.map(t => zeile('termin', t, t.titel, esc(t.wann) + (t.serie ? ' · Serie' : ''), false)).join('')) : ''}
       ${d.abwesenheiten.length ? abschnitt('Krank / Urlaub', d.abwesenheiten.map(a => zeile('abwesenheit', a, `${a.kind}: ${ABW_TITEL[a.art]}`, zeitraumKurz(a.von, a.bis), false)).join('')) : ''}`}
@@ -141,9 +142,11 @@ async function renderPapierkorb() {
     try {
       if (b.dataset.akt === 'zurueck') { await api('POST', `/api/papierkorb/${art}/${id}/wiederherstellen`); toast('Wiederhergestellt', 'success'); renderPapierkorb(); return; }
       const v = await api('GET', `/api/papierkorb/${art}/${id}/vorschau`);
-      const NAMEN = { kinder: 'Kinder', konten: 'Elternkonten', nachrichten: 'Nachrichten', abwesenheiten: 'Abwesenheiten', anwesenheit: 'Tage Anwesenheit', tagesnotizen: 'Tagesnotizen', abholungen: 'Abholmeldungen', vorrat: 'Vorrats-Bitten', kontakte: 'Kontakte' };
+      const NAMEN = { kinder: 'Kinder', bezugspersonen: 'Bezugspersonen (Einträge)', nachrichten: 'Nachrichten', abwesenheiten: 'Abwesenheiten', anwesenheit: 'Tage Anwesenheit', tagesnotizen: 'Tagesnotizen', abholungen: 'Abholmeldungen', vorrat: 'Vorrats-Bitten' };
+      // Die Zugänge der Familie bleiben erhalten — sie gehören danach zu keiner Familie und warten unter „Familien" auf eine neue Zuordnung
+      const bleibt = v.zugaenge_bleiben ? `\n\n${v.zugaenge_bleiben === 1 ? 'Ein Zugang bleibt' : v.zugaenge_bleiben + ' Zugänge bleiben'} bestehen, gehört danach aber zu keiner Familie mehr (unter „Familien" neu zuordnen oder löschen).` : '';
       const mit = Object.entries(v.geht || {}).filter(([, n]) => n).map(([k, n]) => `${n} ${NAMEN[k] || k}`).join(', ');
-      if (!(await confirmModal(`„${titel}" ENDGÜLTIG löschen?\n\nDas lässt sich nicht rückgängig machen.${mit ? `\n\nEs gehen mit: ${mit}.` : ''}${art === 'kind' || art === 'familie' ? '\n\nAuch der Stundennachweis ist danach nicht mehr zu erzeugen — wenn du ihn noch brauchst, lade ihn vorher als PDF herunter (dafür erst wiederherstellen).' : ''}`, { okLabel: 'Endgültig löschen' }))) return;
+      if (!(await confirmModal(`„${titel}" ENDGÜLTIG löschen?\n\nDas lässt sich nicht rückgängig machen.${mit ? `\n\nEs gehen mit: ${mit}.` : ''}${bleibt}${art === 'kind' || art === 'familie' ? '\n\nAuch der Stundennachweis ist danach nicht mehr zu erzeugen — wenn du ihn noch brauchst, lade ihn vorher als PDF herunter (dafür erst wiederherstellen).' : ''}`, { okLabel: 'Endgültig löschen' }))) return;
       await api('DELETE', `/api/papierkorb/${art}/${id}`); toast('Endgültig gelöscht', 'success'); renderPapierkorb();
     } catch (e) { toast(e.message, 'error'); }
   }));

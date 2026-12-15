@@ -246,7 +246,9 @@ async function refreshUser() {
     // Rolle und ALLE Rechte vergleichen, nicht eine Teilliste (R8): Vorher fehlten can_order und die
     // Lagerrechte — eine Rechtevergabe zeigte sich erst nach einem Seitenwechsel. Die Liste kommt aus
     // dem Objekt selbst, damit ein neues Recht nicht wieder vergessen wird.
-    const norm = u => u ? [u.role, ...Object.keys(u).filter(k => k.startsWith('can_')).sort().map(k => k + '=' + (Number(u[k]) || 0))].join('|') : '';
+    // Dazu, was die Familienseite darf (Eltern oder Bezugsperson, welche Haken): Ändert die Leitung es, soll das Menü ohne F5 folgen.
+    const norm = u => u ? [u.role, ...Object.keys(u).filter(k => k.startsWith('can_')).sort().map(k => k + '=' + (Number(u[k]) || 0)),
+      u.ist_eltern ? 'E' : '', JSON.stringify(u.f_rechte || {})].join('|') : '';
     // Der Zwei-Faktor-Zustand gehoert mit in den Vergleich: Schaltet der Chef die Pflicht scharf,
     // soll die Oberflaeche ohne F5 auf „Mein Konto" umlenken.
     const zfNorm = z => z ? [!!z.einrichtung_noetig, !!z.eingerichtet, z.modus].join('|') : '';
@@ -294,7 +296,7 @@ const LIVE = {
   vorrat: [['/vorrat', () => renderVorrat()], ['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
   nachrichten: [['/nachrichten', () => renderNachrichten()]],
   'nachrichten-gelesen': [['/nachrichten', () => renderNachrichten()]],
-  familien: [['/familien', () => renderFamilien()], ['/kinder', () => renderKinder()], ['/team', () => renderTeam()], ['/heute/', () => renderHeute(getRoute().split('/')[2])]],
+  familien: [['/familien', () => renderFamilien()], ['/kinder', () => renderKinder()], ['/team', () => renderTeam()], ['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
 };
 const _routePasst = (route, adresse) => adresse.endsWith('/') ? (route === adresse.slice(0, -1) || route.startsWith(adresse)) : route === adresse;
 
@@ -303,6 +305,10 @@ function _sseOnMessage(e) {
   // Die Zähler laufen auf JEDER Seite mit — auch bei eigenen Aktionen (ein zweites Gerät, ein zweiter Tab)
   if (p.type !== 'notes-anwesend') loadBadges();
   if (p.originTab === S.tabId) return;
+  // Familienseite: Ändert jemand etwas an den Familien (Haken einer Bezugsperson, Zugang verbunden oder gelöst), können
+  // sich die EIGENEN Rechte geändert haben — Menü und Seitenwahl hängen daran. refreshUser() baut nur neu auf, wenn
+  // sich wirklich etwas geändert hat; mit offenem Dialog oder halb Getipptem wartet es bis zum nächsten Schritt.
+  if (p.type === 'familien' && istEltern() && !document.querySelector('.modal-overlay') && !_editorBusy()) refreshUser();
   const route = getRoute();
   // Ein offener Nachrichten-Faden wird nur ERGÄNZT, nie neu aufgebaut — sonst wäre die halb getippte Antwort weg
   if ((p.type === 'nachrichten' || p.type === 'nachrichten-gelesen') && /^\/nachrichten\/\d+$/.test(route)) { fadenAuffrischen(); return; }
@@ -373,19 +379,21 @@ function stopSSE() {
 //   [Adresse, Kennung für „aktiv", Symbol, Beschriftung, Zähler (oder ''), sichtbar?]
 function menuePunkte() {
   const team = istTeam(), eltern = istEltern();
+  // Die Familienseite sieht, wofür sie ein Recht hat: Eltern alles, eine Bezugsperson nur das Angehakte.
+  const r = (recht) => team || fRecht(recht);
   return [
-    ['/start', 'start', '&#127968;', 'Start', '', true],
+    ['/start', 'start', '&#127968;', 'Start', eltern ? 'abholen' : '', true],
     ['/heute', 'heute', '&#9728;&#65039;', 'Heute', 'heute', team],
-    ['/kalender', 'kalender', '&#128197;', 'Kalender', '', true],
-    ['/bulletin', 'bulletin', '&#128204;', 'Aushänge', 'bulletin', true],
-    ['/nachrichten', 'nachrichten', '&#128172;', 'Nachrichten', 'nachrichten', true],
-    ['/abwesenheit', 'abwesenheit', '&#129298;', eltern ? 'Krank / Urlaub melden' : 'Krank / Urlaub', 'abwesenheit', true],
-    ['/vorrat', 'vorrat', '&#129530;', eltern ? 'Bitte mitbringen' : 'Vorrat', 'vorrat', true],
-    ['/tagesnotizen', 'tagesnotizen', '&#128211;', 'Tagesnotizen', 'tagesnotiz', true],
-    ['/kinder', 'kinder', '&#128118;', eltern ? 'Mein Kind' : 'Kinder', '', true],
-    ['/nachweis', 'nachweis', '&#9201;&#65039;', 'Stundennachweis', '', true],
+    ['/kalender', 'kalender', '&#128197;', 'Kalender', '', r('kalender')],
+    ['/bulletin', 'bulletin', '&#128204;', 'Aushänge', 'bulletin', r('aushang')],
+    ['/nachrichten', 'nachrichten', '&#128172;', 'Nachrichten', 'nachrichten', r('nachrichten')],
+    ['/abwesenheit', 'abwesenheit', '&#129298;', eltern ? 'Krank / Urlaub melden' : 'Krank / Urlaub', 'abwesenheit', r('melden')],
+    ['/vorrat', 'vorrat', '&#129530;', eltern ? 'Bitte mitbringen' : 'Vorrat', 'vorrat', team || istElternteil()],
+    ['/tagesnotizen', 'tagesnotizen', '&#128211;', 'Tagesnotizen', 'tagesnotiz', r('tagesnotiz')],
+    ['/kinder', 'kinder', '&#128118;', istElternteil() ? 'Mein Kind' : 'Kinder', '', true],
+    ['/nachweis', 'nachweis', '&#9201;&#65039;', 'Stundennachweis', '', r('tagesnotiz')],
     ['/notes', 'notes', '&#128221;', 'Notizen', 'notes', team],
-    ['/documents', 'documents', '&#128193;', 'Dokumente', '', true],
+    ['/documents', 'documents', '&#128193;', 'Dokumente', '', r('aushang')],
     ['/kontakte', 'kontakte', '&#129309;', 'Kontakte', '', true],
     null,   // Trennlinie: darunter Verwaltung und Persönliches
     ['/familien', 'familien', '&#128106;', 'Familien', '', team],
@@ -425,7 +433,7 @@ function layout(content, activeNav) {
       <div class="sidebar-header">
         <div class="sidebar-kopf-text">
           <h2>${esc(S.user.name)}</h2>
-          <span class="role-badge">${roleName(S.user.role)}</span>
+          <span class="role-badge">${nurBezugsperson() ? 'Bezugsperson' : roleName(S.user.role)}</span>
         </div>
         <!-- Profilbild rechts neben Name und Rolle, führt wie oben in der Kopfzeile nach „Mein Konto".
              Ohne Bild verschwindet der ganze Link (CSS :has), damit kein unsichtbarer Tab-Stopp übrig bleibt. -->

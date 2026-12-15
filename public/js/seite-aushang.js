@@ -32,7 +32,7 @@ async function renderBulletin() {
       ${l.offen.length ? `<details class="aushang-offen"><summary>Es ${l.offen.length === 1 ? 'fehlt' : 'fehlen'} noch ${l.offen.length}</summary>${l.offen.map(esc).join(', ')}</details>` : ''}</div>`;
   };
   const bestaetigung = (b) => {
-    if (!b.bestaetigen || team) return '';
+    if (!b.bestaetigen || team || b.darf_bestaetigen === false) return '';
     return b.bestaetigt
       ? `<div class="aushang-bestaetigt">&#10003; Zur Kenntnis genommen${b.bestaetigt.von ? ' von ' + esc(b.bestaetigt.von) : ''}</div>`
       : `<div class="aushang-bitte"><span>Bitte bestätige, dass du diesen Aushang gelesen hast.</span>

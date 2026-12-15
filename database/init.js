@@ -287,6 +287,7 @@ function schemaSichern(targetDb) {
       nachrichten INTEGER DEFAULT 1,
       termine     INTEGER DEFAULT 1,
       abwesenheit INTEGER DEFAULT 1,
+      abholen     INTEGER DEFAULT 1,
       vorrat      INTEGER DEFAULT 1,
       tagesnotiz  INTEGER DEFAULT 1,
       notes       INTEGER DEFAULT 1,
@@ -466,19 +467,37 @@ function schemaSichern(targetDb) {
     );
     CREATE INDEX IF NOT EXISTS idx_kinder_familie ON kinder(familie_id);
 
-    -- Abholberechtigte und Notfallkontakte je Kind (Menschen OHNE Konto: Oma, Nachbarin, Tante …)
-    CREATE TABLE IF NOT EXISTS kind_kontakte (
+    -- Bezugspersonen einer Familie: Oma, Onkel, Nachbarin, Freund der Familie — wer das Kind abholen darf
+    -- oder im Notfall angerufen wird. MIT oder OHNE Zugang zur App:
+    --   user_id NULL  = nur ein Eintrag (Name, Telefon, „darf abholen");
+    --   user_id gesetzt = dieses Konto ist mit der Familie verbunden und darf dort, was angehakt ist.
+    -- Ein Konto kann so zu MEHREREN Familien gehören (Eltern in der einen — users.familie_id —, Bezugsperson
+    -- in anderen). Eltern dürfen in ihrer Familie alles; für Bezugspersonen gelten die Haken r_*.
+    -- Die Regeln dazu stehen in rechte.js (verbindungen, BEZUG_RECHTE).
+    CREATE TABLE IF NOT EXISTS bezugspersonen (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
-      kind_id INTEGER NOT NULL,
-      name TEXT NOT NULL,
+      familie_id INTEGER NOT NULL,
+      user_id INTEGER,
+      name TEXT NOT NULL DEFAULT '',
       beziehung TEXT DEFAULT '',
       telefon TEXT DEFAULT '',
-      abholberechtigt INTEGER DEFAULT 0,
-      notfall INTEGER DEFAULT 0,
       notiz TEXT DEFAULT '',
-      FOREIGN KEY (kind_id) REFERENCES kinder(id) ON DELETE CASCADE
+      abholen INTEGER DEFAULT 1,
+      notfall INTEGER DEFAULT 0,
+      r_kalender INTEGER DEFAULT 1,
+      r_aushang INTEGER DEFAULT 1,
+      r_gesundheit INTEGER DEFAULT 1,
+      r_melden INTEGER DEFAULT 0,
+      r_nachrichten INTEGER DEFAULT 0,
+      r_tagesnotiz INTEGER DEFAULT 0,
+      created_at TEXT DEFAULT (${JETZT}),
+      created_by INTEGER,
+      updated_at TEXT DEFAULT (${JETZT}),
+      FOREIGN KEY (familie_id) REFERENCES familien(id) ON DELETE CASCADE,
+      FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
     );
-    CREATE INDEX IF NOT EXISTS idx_kind_kontakte_kind ON kind_kontakte(kind_id);
+    CREATE INDEX IF NOT EXISTS idx_bezug_familie ON bezugspersonen(familie_id);
+    CREATE INDEX IF NOT EXISTS idx_bezug_user ON bezugspersonen(user_id);
 
     -- Krank / Urlaub / sonstiges je Kind. Eine MITTEILUNG, kein Antrag: Es gibt nichts zu genehmigen.
     -- gesehen_am/_von: das Team hat sie zur Kenntnis genommen (Zähler am Menü).
@@ -615,7 +634,12 @@ function schemaSichern(targetDb) {
     );
 
     -- ── Der Betreuungstag ─────────────────────────────────────────────────────────────────────
-    -- „Heute holt Oma ab": Mitteilung der Eltern für EINEN Tag.
+    -- „Heute holt Oma ab": je Kind und Tag EINE Zeile. Zwei Zustände:
+    --   status 'fest'  = es steht fest, wer kommt (von den Eltern mitgeteilt oder von jemandem übernommen);
+    --   status 'offen' = eine ANFRAGE: „Wer kann abholen?" — ging an alle der Familie, die abholen dürfen;
+    --                    wer zuerst übernimmt, steht danach in der Spalte wer (uebernommen_von = sein Konto).
+    -- vom_team: die Betreuung hat angefragt („Emma hat Fieber, bitte abholen") — diese Meldung kommt immer an.
+    -- erinnert_am: die eine Erinnerung, wenn niemand reagiert (Zeitplaner).
     CREATE TABLE IF NOT EXISTS abholungen (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       kind_id INTEGER NOT NULL,
@@ -627,6 +651,11 @@ function schemaSichern(targetDb) {
       created_at TEXT DEFAULT (${JETZT}),
       gesehen_am TEXT,
       gesehen_von INTEGER,
+      status TEXT NOT NULL DEFAULT 'fest',
+      vom_team INTEGER DEFAULT 0,
+      uebernommen_von INTEGER,
+      uebernommen_am TEXT,
+      erinnert_am TEXT,
       FOREIGN KEY (kind_id) REFERENCES kinder(id) ON DELETE CASCADE
     );
     CREATE INDEX IF NOT EXISTS idx_abholungen_tag ON abholungen(datum, kind_id);
@@ -685,6 +714,49 @@ function schemaSichern(targetDb) {
   `);
 
   // Spalten, die nach dem ersten Stand dazugekommen sind — hier nachziehen (siehe Kopf).
+  spalteSichern(targetDb, 'push_prefs', 'abholen', 'INTEGER DEFAULT 1');
+  spalteSichern(targetDb, 'abholungen', 'status', "TEXT NOT NULL DEFAULT 'fest'");
+  spalteSichern(targetDb, 'abholungen', 'vom_team', 'INTEGER DEFAULT 0');
+  spalteSichern(targetDb, 'abholungen', 'uebernommen_von', 'INTEGER');
+  spalteSichern(targetDb, 'abholungen', 'uebernommen_am', 'TEXT');
+  spalteSichern(targetDb, 'abholungen', 'erinnert_am', 'TEXT');
+  kontakteUmziehen(targetDb);
+}
+
+// Bis Dezember 2026 standen Abholberechtigte und Notfallkontakte JE KIND (Tabelle kind_kontakte). Jetzt gehören
+// sie als Bezugspersonen zur FAMILIE — dieselbe Oma gilt für beide Geschwister, und sie kann einen Zugang bekommen.
+// Ein älterer Stand (auch eine alte Sicherung beim Zurückspielen) wird hier umgezogen: je Familie und Name ein
+// Eintrag; „darf abholen" und „Notfall" gelten, sobald sie bei EINEM der Kinder gesetzt waren. Danach ist die
+// alte Tabelle weg — sonst gäbe es zwei Listen, und nur eine würde gepflegt.
+function kontakteUmziehen(targetDb) {
+  const da = targetDb.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kind_kontakte'").get();
+  if (!da) return 0;
+  const alt = targetDb.prepare(`SELECT kk.name, kk.beziehung, kk.telefon, kk.abholberechtigt, kk.notfall, kk.notiz, k.familie_id
+    FROM kind_kontakte kk JOIN kinder k ON k.id = kk.kind_id ORDER BY kk.id`).all();
+  const je = new Map();
+  for (const z of alt) {
+    const name = String(z.name || '').trim();
+    if (!name || !z.familie_id) continue;
+    const schluessel = z.familie_id + '|' + name.toLowerCase();
+    const e = je.get(schluessel) || { familie_id: z.familie_id, name, beziehung: '', telefon: '', notiz: '', abholen: 0, notfall: 0 };
+    e.beziehung = e.beziehung || z.beziehung || '';
+    e.telefon = e.telefon || z.telefon || '';
+    e.notiz = e.notiz || z.notiz || '';
+    e.abholen = e.abholen || (z.abholberechtigt ? 1 : 0);
+    e.notfall = e.notfall || (z.notfall ? 1 : 0);
+    je.set(schluessel, e);
+  }
+  const vorhanden = targetDb.prepare('SELECT 1 FROM bezugspersonen WHERE familie_id = ? AND name = ? COLLATE NOCASE');
+  const neu = targetDb.prepare('INSERT INTO bezugspersonen (familie_id, name, beziehung, telefon, notiz, abholen, notfall) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  let n = 0;
+  for (const e of je.values()) {
+    if (vorhanden.get(e.familie_id, e.name)) continue;
+    neu.run(e.familie_id, e.name, e.beziehung, e.telefon, e.notiz, e.abholen, e.notfall);
+    n++;
+  }
+  targetDb.exec('DROP TABLE kind_kontakte');
+  if (n) console.log(`Schema: ${n} Kontakte aus den Steckbriefen sind jetzt Bezugspersonen ihrer Familien.`);
+  return n;
 }
 
 // Vorgabewerte der Einstellungen — nur, was FEHLT, wird ergänzt (ein gespeicherter Wert bleibt).
@@ -700,6 +772,8 @@ const VORGABEN = [
   ['betreuung_bis', '15:00'],
   // Wann die Erinnerung am Vorabend eines Termins kommt
   ['erinnerung_uhrzeit', '18:00'],
+  // „Wer holt ab?" — nach so vielen Minuten ohne Antwort gibt es EINE Erinnerung an die Familie
+  ['abholanfrage_erinnerung_min', '15'],
   // Feiertage im Kalender: Kürzel des Bundeslands (leer = nur die bundesweiten)
   ['bundesland', ''],
   // Auswahl im Kind-Steckbrief (eine Zeile je Einwilligung)

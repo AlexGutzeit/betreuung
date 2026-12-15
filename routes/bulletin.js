@@ -31,7 +31,9 @@ function getSeenAt(db, userId, topic) {
 }
 
 // Wen ein Aushang erreicht: alle — oder nur das Team.
-const empfaenger = (db, entry) => (entry.nur_team ? rechte.teamIds(db) : rechte.alleIds(db));
+const empfaenger = (db, entry) => (entry.nur_team ? rechte.teamIds(db) : rechte.alleIds(db, 'aushang'));
+// Lesestand und Bestätigung zählen FAMILIEN — also deren Eltern. Wer nur Bezugsperson ist, liest mit, ohne gezählt zu werden.
+const elternFamilie = (db, user) => rechte.elternFamilien(db, user)[0] || null;
 
 // Abgelaufene Aushänge entfernen. ORTSZEIT, nicht `toISOString()`: Das wäre das UTC-Datum, und zwischen
 // Mitternacht und zwei Uhr (Sommerzeit) ist das noch der Vortag.
@@ -74,8 +76,10 @@ function lesestand(db, entry, familien) {
 
 /** Hat die Familie dieses Elternteils den Aushang (in seiner heutigen Fassung) bestätigt — und wer? */
 function bestaetigungDerFamilie(db, entry, user) {
+  const fid = elternFamilie(db, user);
+  if (!fid) return null;
   const z = db.prepare(`SELECT u.name, g.bestaetigt_am FROM bulletin_gelesen g JOIN users u ON u.id = g.user_id
-    WHERE g.entry_id = ? AND u.familie_id = ? AND g.bestaetigt_am >= ? ORDER BY g.bestaetigt_am LIMIT 1`).get(entry.id, user.familie_id, entry.updated_at);
+    WHERE g.entry_id = ? AND u.familie_id = ? AND g.bestaetigt_am >= ? ORDER BY g.bestaetigt_am LIMIT 1`).get(entry.id, fid, entry.updated_at);
   return z ? { von: z.name, am: z.bestaetigt_am } : null;
 }
 
@@ -89,10 +93,14 @@ router.get('/', authenticate, (req, res) => {
   const uid = req.user.id;
   const since = getSeenAt(db, uid, 'bulletin');
   const familien = team ? rechte.familienMitKonto(db) : null;
+  const darfBestaetigen = !team && !!elternFamilie(db, req.user);
   for (const e of entries) {
     e.is_unread = e.updated_at > since && (e.updated_by ?? e.created_by) !== uid;
     if (team) { if (!e.nur_team) e.lesestand = lesestand(db, e, familien); }
-    else if (e.bestaetigen) e.bestaetigt = bestaetigungDerFamilie(db, e, req.user);
+    else if (e.bestaetigen) {
+      e.bestaetigt = bestaetigungDerFamilie(db, e, req.user);
+      e.darf_bestaetigen = darfBestaetigen;   // nur Eltern — Bezugspersonen sehen den Knopf nicht
+    }
   }
   res.json({ entries });
 });
@@ -105,7 +113,7 @@ router.post('/gelesen', authenticate, (req, res) => {
   const db = getDb();
   db.prepare(`INSERT INTO user_seen (user_id, topic, seen_at) VALUES (?, 'bulletin', ${JETZT})
     ON CONFLICT(user_id, topic) DO UPDATE SET seen_at = ${JETZT}`).run(req.user.id);
-  if (!rechte.istEltern(req.user)) return res.json({ success: true });
+  if (!rechte.istEltern(req.user) || !elternFamilie(db, req.user)) return res.json({ success: true });
   const ids = db.prepare('SELECT id FROM bulletin_entries WHERE COALESCE(nur_team, 0) = 0').all().map(r => r.id);
   const merken = db.prepare(`INSERT INTO bulletin_gelesen (entry_id, user_id, gelesen_am) VALUES (?, ?, ${JETZT})
     ON CONFLICT(entry_id, user_id) DO UPDATE SET gelesen_am = ${JETZT}`);
@@ -116,8 +124,8 @@ router.post('/gelesen', authenticate, (req, res) => {
 
 // „Zur Kenntnis genommen" — nur Eltern, nur bei Aushängen, die das verlangen.
 router.post('/:id/bestaetigen', authenticate, (req, res) => {
-  if (!rechte.istEltern(req.user)) return res.status(403).json({ error: 'Bestätigen können nur Eltern.' });
   const db = getDb();
+  if (!rechte.istEltern(req.user) || !elternFamilie(db, req.user)) return res.status(403).json({ error: 'Bestätigen können nur Eltern.' });
   const entry = db.prepare('SELECT * FROM bulletin_entries WHERE id = ? AND COALESCE(nur_team, 0) = 0').get(req.params.id);
   if (!entry) return res.status(404).json({ error: 'Aushang nicht gefunden' });
   if (!entry.bestaetigen) return res.status(400).json({ error: 'Dieser Aushang braucht keine Bestätigung.' });
