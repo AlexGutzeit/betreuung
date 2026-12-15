@@ -53,7 +53,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 
 <!-- TESTLISTE:START — erzeugt von scripts/generate-test-index.js, nicht von Hand ändern -->
 
-**99 Tests.** Die Beschreibung ist jeweils die erste Kommentarzeile der Datei.
+**100 Tests.** Die Beschreibung ist jeweils die erste Kommentarzeile der Datei.
 
 | Test | prüft |
 |---|---|
@@ -90,6 +90,7 @@ protokollierte Aktion hat eine Beschriftung), `umlaute-in-texten`, `keine-geheim
 | `doc-limits.js` | Dokument-Limits-Test: kombinierter /limits-Endpunkt (Validierung + Pro-Datei≤Gesamt) und das |
 | `express5-routen.js` | Express 5: Zahlen-Routen, Rückfall auf index.html, DELETE ohne Body, Startfehler und Absturz-Wächter verhalten sich wie vorher. |
 | `familien-kinder.js` | Familien, Kinder und Steckbrief: anlegen, ändern, Papierkorb — und was Eltern am Steckbrief dürfen. |
+| `geburtstage.js` | Geburtstage nur mit Freigabe — „jeder für sich und sein Kind". |
 | `geheimnis-krypto.js` | Verschlüsselung der TOTP-Geheimnisse und der Notfall-Schalter (geheimnis.js). |
 | `keine-geheimnisse.js` | Keine Geheimnisse im Repo (Alex, 01.10.2026). |
 | `kollab-buendel.js` | Das Bündel für die gemeinsamen Notizen (Etappe A, Schritt 2 — 26.09.2026). |

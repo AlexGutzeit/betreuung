@@ -59,7 +59,7 @@ async function renderStart() {
     </div>` : '';
   const geburtstage = s.geburtstage.length ? `<div class="welcome-section">
       <h3>&#127874; Geburtstage</h3>
-      <ul class="start-liste">${s.geburtstage.map(g => `<li><strong>${tagNah(g.datum) === tagKurz(g.datum) ? tagKurz(g.datum) : tagNah(g.datum)}</strong> ${esc(g.name)} wird ${g.alter}</li>`).join('')}</ul>
+      <ul class="start-liste">${s.geburtstage.map(g => `<li><strong>${tagNah(g.datum) === tagKurz(g.datum) ? tagKurz(g.datum) : tagNah(g.datum)}</strong> ${geburtstagText(g)}</li>`).join('')}</ul>
     </div>` : '';
   const termineMorgen = s.termine.filter(t => t.datum <= s.morgen && (t.bis_datum || t.datum) >= s.morgen && t.art !== 'geschlossen');
   const mitbringenMorgen = [...new Set(termineMorgen.flatMap(t => t.mitbringen))];

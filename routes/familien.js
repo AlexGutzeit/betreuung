@@ -39,18 +39,24 @@ const familien = express.Router();
  *   'voll'  Team und Eltern der Familie — mit Telefon, Notiz, Zugang und Rechten
  *   'knapp' andere Bezugspersonen derselben Familie — nur, wer es ist und ob er abholen darf
  */
-function bezugAusgeben(z, stufe) {
+function bezugAusgeben(z, stufe, team) {
   const name = z.konto_name || z.name;
   const aus = { id: z.id, familie_id: z.familie_id, name, beziehung: z.beziehung || '', abholen: !!z.abholen, konto_id: z.user_id || null };
   if (stufe !== 'voll') return aus;
+  // `telefon` hat die Familie (oder das Team) eingetragen. `telefon_profil` ist die Nummer, die die Person SELBST in ihr
+  // Profil geschrieben hat („Mein Konto") — die gilt, wenn es sie gibt. Wer sie sieht, regelt wie in der Kontaktliste
+  // die Person selbst: das Team immer, die Eltern nur mit ihrem Haken.
   return { ...aus, telefon: z.telefon || '', notiz: z.notiz || '', notfall: !!z.notfall,
+    telefon_profil: (z.profil_telefon && (team || z.profil_telefon_zeigen)) ? z.profil_telefon : null,
     konto: z.user_id ? { id: z.user_id, username: z.konto_username, name: z.konto_name, active: z.konto_active === null ? 1 : z.konto_active, passwort_selbst: z.konto_passwort_selbst } : null,
     rechte: Object.fromEntries(rechte.BEZUG_RECHTE.map(([recht, spalte]) => [recht, !!z[spalte]])) };
 }
-const BEZUG_MIT_KONTO = `SELECT b.*, u.name AS konto_name, u.username AS konto_username, COALESCE(u.active, 1) AS konto_active, u.passwort_selbst AS konto_passwort_selbst
-  FROM bezugspersonen b LEFT JOIN users u ON u.id = b.user_id`;
-const bezugspersonenVon = (db, familieId, stufe) =>
-  db.prepare(`${BEZUG_MIT_KONTO} WHERE b.familie_id = ? ORDER BY b.id`).all(familieId).map(z => bezugAusgeben(z, stufe));
+const BEZUG_MIT_KONTO = `SELECT b.*, u.name AS konto_name, u.username AS konto_username, COALESCE(u.active, 1) AS konto_active, u.passwort_selbst AS konto_passwort_selbst,
+    kp.telefon AS profil_telefon, kp.telefon_zeigen AS profil_telefon_zeigen
+  FROM bezugspersonen b LEFT JOIN users u ON u.id = b.user_id LEFT JOIN kontakt_profil kp ON kp.user_id = b.user_id`;
+/** `team`: Der Betrachter gehört zum Team (sieht die selbst eingetragene Nummer immer). */
+const bezugspersonenVon = (db, familieId, stufe, team) =>
+  db.prepare(`${BEZUG_MIT_KONTO} WHERE b.familie_id = ? ORDER BY b.id`).all(familieId).map(z => bezugAusgeben(z, stufe, team));
 
 function familieAusgeben(db, f) {
   const kinder = db.prepare(`SELECT id, vorname, nachname, geburtsdatum, betreuung_von, betreuung_bis FROM kinder
@@ -58,7 +64,7 @@ function familieAusgeben(db, f) {
   const eltern = db.prepare(`SELECT id, username, name, COALESCE(active, 1) AS active, passwort_selbst FROM users
     WHERE familie_id = ? AND role = 'eltern' ORDER BY name COLLATE NOCASE`).all(f.id);
   return { id: f.id, name: f.name, notiz: f.notiz || '', created_at: f.created_at, deleted_at: f.deleted_at || null, kinder, eltern,
-    bezugspersonen: bezugspersonenVon(db, f.id, 'voll') };
+    bezugspersonen: bezugspersonenVon(db, f.id, 'voll', true) };   // die Familienliste bekommt nur das Team
 }
 
 function familieFelder(body) {
@@ -130,9 +136,12 @@ function kindAusgeben(db, k, mitKontakten, user) {
   const v = (user && !rechte.istTeam(user)) ? rechte.verbindungZu(db, user, k.familie_id) : null;
   const nurBezug = !!v && v.art === 'bezug';
   const gesundheit = !nurBezug || v.rechte.gesundheit;
+  // Geburtstag und Alter: für eine Bezugsperson nur, wenn die Eltern den Geburtstag freigegeben haben
+  const geburt = (!nurBezug || k.geburtstag_zeigen) ? (k.geburtsdatum || null) : null;
   const aus = {
     id: k.id, familie_id: k.familie_id, vorname: k.vorname, nachname: k.nachname || '', name: b.kindName(k),
-    geburtsdatum: k.geburtsdatum || null, alter: b.alterAm(k.geburtsdatum, heute), alter_text: b.alterText(k.geburtsdatum, heute),
+    geburtsdatum: geburt, alter: b.alterAm(geburt, heute), alter_text: b.alterText(geburt, heute),
+    geburtstag_zeigen: !!k.geburtstag_zeigen,
     betreuung_von: k.betreuung_von || null, betreuung_bis: k.betreuung_bis || null,
     in_betreuung: rechte.inBetreuung(k, heute),
     zeiten: b.zeitenLesen(k.zeiten),
@@ -143,7 +152,7 @@ function kindAusgeben(db, k, mitKontakten, user) {
     art: v ? v.art : 'team', rechte: v ? v.rechte : null,
   };
   if (mitKontakten) {
-    aus.bezugspersonen = bezugspersonenVon(db, k.familie_id, nurBezug ? 'knapp' : 'voll');
+    aus.bezugspersonen = bezugspersonenVon(db, k.familie_id, nurBezug ? 'knapp' : 'voll', !user || rechte.istTeam(user));
     aus.familie = (db.prepare('SELECT name FROM familien WHERE id = ?').get(k.familie_id) || {}).name || '';
     aus.eltern = db.prepare(`SELECT u.id, u.name FROM users u WHERE u.familie_id = ? AND u.role = 'eltern' AND COALESCE(u.active, 1) = 1 ORDER BY u.name COLLATE NOCASE`).all(k.familie_id);
   }
@@ -200,24 +209,31 @@ function kindFelder(db, body, alt) {
       ...(alt ? lesListe(alt.einwilligungen) : [])]);
     einwilligungen = JSON.stringify([...new Set(e.einwilligungen.map(x => String(x).trim()).filter(x => erlaubt.has(x)))]);
   }
-  return { vorname, nachname, geburtsdatum, betreuung_von, betreuung_bis, zeiten, ...frei, einwilligungen };
+  // Freigabe des Geburtstags (0/1). Wer sie setzen darf, entscheidet die Route: nur die Eltern des Kindes.
+  const geburtstag_zeigen = wert('geburtstag_zeigen', 0) ? 1 : 0;
+  return { vorname, nachname, geburtsdatum, betreuung_von, betreuung_bis, zeiten, ...frei, einwilligungen, geburtstag_zeigen };
 }
 
-const STAMM = ['vorname', 'nachname', 'geburtsdatum', 'betreuung_von', 'betreuung_bis', 'zeiten', 'allergien', 'hinweise', 'arzt', 'einwilligungen'];
+const STAMM = ['vorname', 'nachname', 'geburtsdatum', 'betreuung_von', 'betreuung_bis', 'zeiten', 'allergien', 'hinweise', 'arzt', 'einwilligungen', 'geburtstag_zeigen'];
 const STAMM_NAMEN = { vorname: 'Vorname', nachname: 'Nachname', geburtsdatum: 'Geburtsdatum', betreuung_von: 'erster Betreuungstag',
   betreuung_bis: 'letzter Betreuungstag', zeiten: 'Betreuungszeiten', allergien: 'Allergien', hinweise: 'Hinweise', arzt: 'Kinderarzt', einwilligungen: 'Einwilligungen' };
 // Was Eltern selbst ändern dürfen — und was im Protokoll nie mit Inhalt steht
-const ELTERN_FELDER = ['allergien', 'hinweise', 'arzt'];
+const ELTERN_FELDER = ['allergien', 'hinweise', 'arzt', 'geburtstag_zeigen'];
+// Die Freigabe des Geburtstags gehört den Eltern ALLEIN — auch das Team setzt sie nicht für sie (Alex, 15.12.2026).
+const NUR_ELTERN = ['geburtstag_zeigen'];
 const OHNE_INHALT = new Set(['allergien', 'hinweise', 'arzt', 'einwilligungen', 'zeiten']);
 const gleich = (x, y) => (x == null ? '' : String(x)) === (y == null ? '' : String(y));
-const aenderungen = (alt, neu, felder) => felder.filter(k => !gleich(alt[k], neu[k]))
-  .map(k => (OHNE_INHALT.has(k) ? `${STAMM_NAMEN[k]} geändert` : `${STAMM_NAMEN[k]}: ${alt[k] || '–'} → ${neu[k] || '–'}`));
+const FREIGABE_TEXT = (an) => (an ? 'Geburtstag für andere freigegeben' : 'Freigabe des Geburtstags zurückgenommen');
+const aenderungen = (alt, neu, felder) => felder.filter(k => (k === 'geburtstag_zeigen' ? !!alt[k] !== !!neu[k] : !gleich(alt[k], neu[k])))
+  .map(k => (k === 'geburtstag_zeigen' ? FREIGABE_TEXT(neu[k])
+    : (OHNE_INHALT.has(k) ? `${STAMM_NAMEN[k]} geändert` : `${STAMM_NAMEN[k]}: ${alt[k] || '–'} → ${neu[k] || '–'}`)));
 
 kinder.post('/', authenticate, pflegen, (req, res) => {
   const db = getDb();
   const familie = db.prepare('SELECT * FROM familien WHERE id = ? AND deleted_at IS NULL').get(Number((req.body || {}).familie_id));
   if (!familie) return res.status(400).json({ error: 'Bitte wähle die Familie, zu der das Kind gehört.' });
-  const f = kindFelder(db, req.body, null);
+  // Ein neues Kind beginnt immer OHNE Freigabe des Geburtstags — die geben später die Eltern
+  const f = kindFelder(db, { ...(req.body || {}), geburtstag_zeigen: 0 }, null);
   if (f.fehler) return res.status(400).json({ error: f.fehler });
   const id = db.prepare(`INSERT INTO kinder (familie_id, ${STAMM.join(', ')}) VALUES (?, ${STAMM.map(() => '?').join(', ')})`)
     .run(familie.id, ...STAMM.map(k => f[k])).lastInsertRowid;
@@ -235,7 +251,8 @@ kinder.put('/:id', authenticate, (req, res) => {
   if (!team && !eltern) return res.status(403).json({ error: 'Keine Berechtigung' });
 
   // Eltern: nur ihre Felder — alles andere in der Anfrage wird nicht einmal angesehen.
-  const eingabe = team ? req.body : Object.fromEntries(ELTERN_FELDER.filter(k => (req.body || {})[k] !== undefined).map(k => [k, req.body[k]]));
+  const eingabe = team ? Object.fromEntries(Object.entries(req.body || {}).filter(([k]) => !NUR_ELTERN.includes(k)))
+    : Object.fromEntries(ELTERN_FELDER.filter(k => (req.body || {})[k] !== undefined).map(k => [k, req.body[k]]));
   const f = kindFelder(db, eingabe, alt);
   if (f.fehler) return res.status(400).json({ error: f.fehler });
 
@@ -255,6 +272,8 @@ kinder.put('/:id', authenticate, (req, res) => {
     .run(familieId, ...STAMM.map(k => f[k]), alt.id);
   audit(req, 'kind_geaendert', `Kind ${alt.id} „${b.kindName(alt)}": ${geaendert.join(', ')}`);
   broadcast('familien', req.headers['x-tab-id']);
+  // Geburtsdatum oder Freigabe geändert: Der Kalender der anderen zeigt (oder verliert) den Geburtstag
+  if (!!alt.geburtstag_zeigen !== !!f.geburtstag_zeigen || !gleich(alt.geburtsdatum, f.geburtsdatum)) broadcast('termine', req.headers['x-tab-id']);
   res.json({ kind: kindAusgeben(db, db.prepare('SELECT * FROM kinder WHERE id = ?').get(alt.id), true, req.user) });
 
   if (eltern) steckbriefMelden(db, req, alt, geaendert);
@@ -364,7 +383,7 @@ function bezugMelden(db, req, familie, text) {
 familien.get('/:id/bezugspersonen', authenticate, (req, res) => {
   const db = getDb();
   const f = familieFuerBezug(db, req, res, req.params.id); if (!f) return;
-  res.json({ bezugspersonen: bezugspersonenVon(db, f.id, 'voll') });
+  res.json({ bezugspersonen: bezugspersonenVon(db, f.id, 'voll', rechte.istTeam(req.user)) });
 });
 
 familien.post('/:id/bezugspersonen', authenticate, (req, res) => {
@@ -378,7 +397,7 @@ familien.post('/:id/bezugspersonen', authenticate, (req, res) => {
   // Im Protokoll: wer, was er ist und ob er abholen darf — keine Telefonnummer
   audit(req, 'bezugsperson_neu', `${f.name}: ${neu.name}${neu.beziehung ? ' (' + neu.beziehung + ')' : ''} · ${neu.abholen ? 'darf abholen' : 'darf nicht abholen'}${neu.user_id ? ' · mit Zugang' : ''}`);
   broadcast('familien', req.headers['x-tab-id']);
-  res.status(201).json({ bezugsperson: bezugAusgeben(bezugZeile(db, id), 'voll') });
+  res.status(201).json({ bezugsperson: bezugAusgeben(bezugZeile(db, id), 'voll', rechte.istTeam(req.user)) });
   bezugMelden(db, req, f, `neu: ${neu.name}${neu.beziehung ? ' (' + neu.beziehung + ')' : ''}${neu.abholen ? ' — darf abholen' : ''}`);
 });
 
@@ -396,12 +415,12 @@ familien.put('/bezugspersonen/:bid', authenticate, (req, res) => {
   const neu = bezugFelder(db, req, x.z, x.f.id);
   if (neu.fehler) return res.status(400).json({ error: neu.fehler });
   const was = bezugAenderungen(x.z, neu);
-  if (!was.length) return res.json({ bezugsperson: bezugAusgeben(bezugZeile(db, x.z.id), 'voll'), unchanged: true });
+  if (!was.length) return res.json({ bezugsperson: bezugAusgeben(bezugZeile(db, x.z.id), 'voll', rechte.istTeam(req.user)), unchanged: true });
   db.prepare(`UPDATE bezugspersonen SET ${BEZUG_SPALTEN.map(k => `${k} = ?`).join(', ')}, updated_at = ${JETZT} WHERE id = ?`).run(...BEZUG_SPALTEN.map(k => neu[k]), x.z.id);
   audit(req, 'bezugsperson_geaendert', `${x.f.name}: ${neu.name} — ${was.join(', ')}`);
   // Ein gelöster oder beschnittener Zugang wirkt sofort: offene Seiten holen sich den neuen Stand
   broadcast('familien', req.headers['x-tab-id']);
-  res.json({ bezugsperson: bezugAusgeben(bezugZeile(db, x.z.id), 'voll') });
+  res.json({ bezugsperson: bezugAusgeben(bezugZeile(db, x.z.id), 'voll', rechte.istTeam(req.user)) });
   bezugMelden(db, req, x.f, `${neu.name}: ${was.join(', ')}`);
 });
 

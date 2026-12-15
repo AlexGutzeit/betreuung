@@ -926,6 +926,11 @@ function kinderMitRecht(kinder, recht) {
   return (kinder || []).filter(k => !k.rechte || k.rechte[recht]);
 }
 
+/** Ein Geburtstag aus /api/termine oder /api/start in Worten: Kinder mit Alter, Erwachsene ohne (es gibt kein Jahr). */
+function geburtstagText(g) {
+  return g.art === 'person' || g.alter == null ? `${esc(g.name)} hat Geburtstag` : `${esc(g.name)} wird ${g.alter}`;
+}
+
 function roleName(role) {
   const map = { admin: 'Administrator', leitung: 'Leitung', betreuer: 'Betreuer/in', eltern: 'Eltern' };
   return map[role] || role;

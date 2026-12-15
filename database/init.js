@@ -267,6 +267,9 @@ function schemaSichern(targetDb) {
       email           TEXT,
       email_zeigen    INTEGER DEFAULT 0,
       geaendert       TEXT,
+      -- Der eigene Geburtstag als 'MM-TT' (bewusst ohne Jahr) — im Kalender für alle nur mit eigenem Haken
+      geburtstag        TEXT,
+      geburtstag_zeigen INTEGER DEFAULT 0,
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
@@ -446,6 +449,8 @@ function schemaSichern(targetDb) {
     --         Leer = keine festen Zeiten hinterlegt (dann gilt jeder Werktag als Betreuungstag).
     -- einwilligungen: JSON-Liste der erteilten Einwilligungen (Texte aus den Einstellungen).
     -- betreuung_von / betreuung_bis: erster und letzter Betreuungstag; außerhalb zählt das Kind nicht mit.
+    -- geburtstag_zeigen: Die ELTERN haben freigegeben, dass der Geburtstag ihres Kindes im Kalender für alle steht
+    --   (andere Familien, Bezugspersonen). Ohne Freigabe sehen ihn nur die Eltern selbst und das Team.
     CREATE TABLE IF NOT EXISTS kinder (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       familie_id INTEGER NOT NULL,
@@ -459,6 +464,7 @@ function schemaSichern(targetDb) {
       hinweise TEXT DEFAULT '',
       arzt TEXT DEFAULT '',
       einwilligungen TEXT DEFAULT '',
+      geburtstag_zeigen INTEGER DEFAULT 0,
       created_at TEXT DEFAULT (${JETZT}),
       updated_at TEXT DEFAULT (${JETZT}),
       deleted_at TEXT,
@@ -720,6 +726,9 @@ function schemaSichern(targetDb) {
   spalteSichern(targetDb, 'abholungen', 'uebernommen_von', 'INTEGER');
   spalteSichern(targetDb, 'abholungen', 'uebernommen_am', 'TEXT');
   spalteSichern(targetDb, 'abholungen', 'erinnert_am', 'TEXT');
+  spalteSichern(targetDb, 'kinder', 'geburtstag_zeigen', 'INTEGER DEFAULT 0');
+  spalteSichern(targetDb, 'kontakt_profil', 'geburtstag', 'TEXT');
+  spalteSichern(targetDb, 'kontakt_profil', 'geburtstag_zeigen', 'INTEGER DEFAULT 0');
   kontakteUmziehen(targetDb);
 }
 

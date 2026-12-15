@@ -918,6 +918,7 @@ const AUDIT_LABELS = {
   user_delete: 'Konto endgültig gelöscht',
   datenauskunft: 'Datenauskunft heruntergeladen',
   kontakt_profil: 'Kontaktliste: Freigaben geändert',
+  geburtstag_freigabe: 'Eigener Geburtstag: Freigabe geändert',
   avatar_gesetzt: 'Profilbild gesetzt',
   avatar_entfernt: 'Profilbild entfernt',
   avatar_ausschnitt: 'Profilbild-Ausschnitt geändert',

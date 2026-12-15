@@ -117,6 +117,15 @@ function elternFamilien(db, user) {
   return verbindungen(db, user).filter(v => v.art === 'eltern').map(v => v.familie_id);
 }
 
+/**
+ * Sieht dieses Konto Geburtstag und Alter dieses Kindes? Das Team (es führt den Steckbrief) und die Eltern des
+ * Kindes immer — alle anderen (andere Familien, auch die eigenen Bezugspersonen) nur, wenn die Eltern den
+ * Geburtstag freigegeben haben (kinder.geburtstag_zeigen). Alex, 15.12.2026: „Jeder für sich und sein Kind."
+ */
+function siehtGeburtstag(db, user, kind) {
+  if (istTeam(user)) return true;
+  return !!kind.geburtstag_zeigen || istElternIn(db, user, kind.familie_id);
+}
 /** Ist dieses Konto in dieser Familie (nur) Bezugsperson? Was sie für die Familie tut, sollen die Eltern erfahren. */
 function istBezugIn(db, user, familieId) {
   const v = verbindungZu(db, user, familieId);
@@ -244,7 +253,7 @@ function familienMitKonto(db) {
     ORDER BY f.name COLLATE NOCASE`).all();
 }
 
-module.exports = { TEAM_ROLLEN, LEITUNG_ROLLEN, EINZELRECHTE, BEZUG_RECHTE, BEZUG_SPALTE, istTeam, istLeitung, istEltern,
+module.exports = { TEAM_ROLLEN, LEITUNG_ROLLEN, EINZELRECHTE, BEZUG_RECHTE, BEZUG_SPALTE, siehtGeburtstag, istTeam, istLeitung, istEltern,
   darfAushang, darfTermine, darfHochladen, darfKinder, nur, nurTeam, nurLeitung,
   KIND_LAEUFT, inBetreuung, verbindungen, verbindungenVergessen, verbindungZu, familienIds, hatRecht, elternFamilien, istElternIn, istBezugIn, teilenFamilie, familienseite,
   kinderVon, kindFuer, darfFamilie, kontoRuht,

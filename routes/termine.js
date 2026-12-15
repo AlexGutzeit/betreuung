@@ -104,20 +104,39 @@ function termineIm(db, user, von, bis) {
     ORDER BY datum, COALESCE(von_zeit, ''), id`).all(bis, von).map(t => ausgeben(db, t, user, familien));
 }
 
-/** Geburtstage der sichtbaren Kinder in einem Zeitraum (höchstens ein Jahr). */
+/**
+ * Geburtstage in einem Zeitraum (höchstens ein Jahr) — so, wie dieses Konto sie sehen darf.
+ * Alex, 15.12.2026: „Muss von den Eltern freigegeben werden … jeder für sich und sein Kind."
+ *   Kinder      das Team alle (es führt den Steckbrief), Eltern die eigenen — alle anderen (andere Familien,
+ *               Bezugspersonen) nur die, deren Eltern den Geburtstag freigegeben haben. Mit Alter.
+ *   Erwachsene  (Team, Eltern, Bezugspersonen) nur, wer den EIGENEN Geburtstag freigegeben hat — für alle gleich,
+ *               auch für das Team. Ohne Jahr, also ohne Alter.
+ * Einträge: { datum, art: 'kind' | 'person', name, alter (nur Kind), kind_id (nur eigene Kinder und Team) }
+ */
 function geburtstageIm(db, user, von, bis) {
   const aus = [];
-  for (const k of rechte.kinderVon(db, user)) {
-    if (!k.geburtsdatum) continue;
-    for (let j = Number(von.slice(0, 4)); j <= Number(bis.slice(0, 4)); j++) {
-      // 29. Februar: in Jahren ohne Schalttag am 28.
-      let datum = `${j}${k.geburtsdatum.slice(4)}`;
-      if (!istDatum(datum)) datum = `${j}-02-28`;
-      if (datum < von || datum > bis || datum < k.geburtsdatum || !rechte.inBetreuung(k, datum)) continue;
-      aus.push({ datum, kind_id: k.id, name: k.vorname, alter: b.alterAm(k.geburtsdatum, datum) });
+  const jahre = []; for (let j = Number(von.slice(0, 4)); j <= Number(bis.slice(0, 4)); j++) jahre.push(j);
+  // Der Tag 'MM-TT' in jedem Jahr des Zeitraums. 29. Februar: in Jahren ohne Schalttag am 28.
+  const tageIm = (monatTag) => jahre.map(j => (istDatum(`${j}-${monatTag}`) ? `${j}-${monatTag}` : `${j}-02-28`)).filter(d => d >= von && d <= bis);
+
+  const kinder = db.prepare(`SELECT k.* FROM kinder k JOIN familien f ON f.id = k.familie_id
+    WHERE ${rechte.KIND_LAEUFT} AND k.geburtsdatum IS NOT NULL ORDER BY k.vorname COLLATE NOCASE`).all();
+  const team = rechte.istTeam(user);
+  for (const k of kinder) {
+    if (!rechte.siehtGeburtstag(db, user, k)) continue;
+    const eigen = team || rechte.istElternIn(db, user, k.familie_id);
+    for (const datum of tageIm(k.geburtsdatum.slice(5))) {
+      if (datum < k.geburtsdatum || !rechte.inBetreuung(k, datum)) continue;
+      aus.push({ datum, art: 'kind', ...(eigen ? { kind_id: k.id } : {}), name: k.vorname, alter: b.alterAm(k.geburtsdatum, datum) });
     }
   }
-  return aus.sort((x, y) => x.datum.localeCompare(y.datum));
+  const leute = db.prepare(`SELECT u.id, u.name, u.role, u.familie_id, p.geburtstag FROM kontakt_profil p JOIN users u ON u.id = p.user_id
+    WHERE p.geburtstag_zeigen = 1 AND p.geburtstag IS NOT NULL AND COALESCE(u.active, 1) = 1 ORDER BY u.name COLLATE NOCASE`).all();
+  for (const u of leute) {
+    if (rechte.kontoRuht(db, u)) continue;   // wer zu keiner laufenden Familie gehört, steht auch nicht im Kalender
+    for (const datum of tageIm(u.geburtstag)) aus.push({ datum, art: 'person', name: u.name, alter: null });
+  }
+  return aus.sort((x, y) => x.datum.localeCompare(y.datum) || x.name.localeCompare(y.name, 'de'));
 }
 
 router.get('/', authenticate, (req, res) => {

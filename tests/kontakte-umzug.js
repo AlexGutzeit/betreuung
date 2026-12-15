@@ -35,6 +35,10 @@ function starte() {
   d.run(`CREATE TABLE abholungen (id INTEGER PRIMARY KEY AUTOINCREMENT, kind_id INTEGER NOT NULL, datum TEXT NOT NULL, wer TEXT NOT NULL, uhrzeit TEXT,
     kommentar TEXT DEFAULT '', created_by INTEGER, created_at TEXT, gesehen_am TEXT, gesehen_von INTEGER)`);
   d.run('ALTER TABLE push_prefs DROP COLUMN abholen');
+  // … und ohne die Freigaben der Geburtstage (Dezember 2026 dazugekommen)
+  d.run('ALTER TABLE kinder DROP COLUMN geburtstag_zeigen');
+  d.run('ALTER TABLE kontakt_profil DROP COLUMN geburtstag');
+  d.run('ALTER TABLE kontakt_profil DROP COLUMN geburtstag_zeigen');
   d.run("DELETE FROM settings WHERE key = 'abholanfrage_erinnerung_min'");
   d.run(`CREATE TABLE kind_kontakte (id INTEGER PRIMARY KEY AUTOINCREMENT, kind_id INTEGER NOT NULL, name TEXT NOT NULL, beziehung TEXT DEFAULT '', telefon TEXT DEFAULT '',
     abholberechtigt INTEGER DEFAULT 0, notfall INTEGER DEFAULT 0, notiz TEXT DEFAULT '')`);
@@ -49,6 +53,8 @@ function starte() {
   d.run("INSERT INTO kind_kontakte (kind_id, name) VALUES (11, '   ')");
   d.run("INSERT INTO abholungen (kind_id, datum, wer, uhrzeit, kommentar) VALUES (11, '2026-12-01', 'Oma Helga', '14:30', 'alt')");
   d.run("INSERT INTO push_prefs (user_id) SELECT id FROM users LIMIT 1");
+  d.run("INSERT INTO kontakt_profil (user_id, zeigen, telefon) SELECT id, 1, '0000 42' FROM users LIMIT 1");
+  d.run("UPDATE kinder SET geburtsdatum = '2024-03-14' WHERE id = 11");
   fs.writeFileSync(DB, Buffer.from(d.export())); d.close();
 
   // ── Start auf dem alten Stand ───────────────────────────────────────────────────────────────
@@ -74,6 +80,10 @@ function starte() {
   const spalten = werte(d, 'PRAGMA table_info(push_prefs)').map(z => z.name);
   ok('der Meldungs-Schalter „Abholen" ist da — für bestehende Konten an (leer = an)', spalten.includes('abholen') && [null, 1].includes(werte(d, 'SELECT abholen FROM push_prefs')[0].abholen), spalten.join(','));
   ok('die Einstellung „Erinnerung nach … Minuten" hat ihre Vorgabe 15', (werte(d, "SELECT value FROM settings WHERE key = 'abholanfrage_erinnerung_min'")[0] || {}).value === '15');
+  const kinderDanach = werte(d, 'SELECT id, geburtsdatum, geburtstag_zeigen FROM kinder ORDER BY id');
+  ok('Geburtstage: Kein Kind ist nach dem Umzug freigegeben — das Geburtsdatum selbst steht noch', kinderDanach.every(z => z.geburtstag_zeigen === 0) && kinderDanach[0].geburtsdatum === '2024-03-14', JSON.stringify(kinderDanach));
+  const profil = werte(d, 'SELECT zeigen, telefon, geburtstag, geburtstag_zeigen FROM kontakt_profil');
+  ok('… und kein Erwachsener; was im Profil stand, ist geblieben', profil.length === 1 && profil[0].telefon === '0000 42' && profil[0].zeigen === 1 && profil[0].geburtstag === null && [0, null].includes(profil[0].geburtstag_zeigen), JSON.stringify(profil));
   ok('die Kinder und Familien sind unberührt', werte(d, 'SELECT COUNT(*) AS n FROM kinder')[0].n === 3 && werte(d, 'SELECT COUNT(*) AS n FROM familien')[0].n === 2);
   // In der Zwischenzeit trägt jemand etwas nach und ändert die Einstellung
   d.run("UPDATE bezugspersonen SET abholen = 1 WHERE name = 'Tante Rita'");

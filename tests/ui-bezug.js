@@ -108,6 +108,55 @@
   t.ok('Wilma (Mutter von Finn, Freundin bei Familie Sommer) sieht drei Kinder — die fremden mit dem Vermerk',
     /Finn/.test(text) && /Emma Familie Sommer · du bist Bezugsperson/.test(text) && /Paul Familie Sommer · du bist Bezugsperson/.test(text) && !/Finn Familie Winter · du bist/.test(text), text.slice(0, 500));
   t.ok('… im Menü steht bei ihr „Eltern"', /Wilma Winter Eltern/.test(await menue(w)), await menue(w));
+
+  // ── Geburtstage: nur mit Freigabe — jeder für sich und sein Kind ──
+  // Beispieldaten: Pauls Eltern haben seinen Geburtstag freigegeben (in 4 Tagen), die Leitung ihren eigenen (in 6 Tagen);
+  // Maria hat ihren hinterlegt, aber nicht freigegeben (in 2 Tagen).
+  text = await t.text(h);
+  t.ok('die Oma sieht die freigegebenen Geburtstage: „Paul wird 1" und „Sabine Lindner hat Geburtstag" — nicht den der Mutter',
+    /Geburtstage[\s\S]*Paul wird 1/.test(text) && /Sabine Lindner hat Geburtstag/.test(text) && !/Maria Sommer hat Geburtstag/.test(text), text.slice(-400));
+  t.ok('eine andere Familie sieht Pauls freigegebenen Geburtstag ebenfalls', /Paul wird 1/.test(await t.text(w)), (await t.text(w)).slice(-300));
+  await t.gehe(l, `kinder/${paul.id}`);
+  text = await t.text(l);
+  t.ok('die Leitung sieht im Steckbrief den Stand — einen Haken zum Freigeben hat sie nicht', /Geburtstag im Kalender für alle sichtbar — von den Eltern freigegeben/.test(text) && !(await l.$('#kind-geburtstag-zeigen')), text.slice(0, 500));
+  await t.gehe(ma, 'kinder');
+  await t.klick(ma, 'Paul Sommer');
+  await t.geladen(ma);
+  t.ok('im Steckbrief der Mutter: der Haken „Pauls Geburtstag im Kalender für alle zeigen" — gesetzt', /Pauls Geburtstag im Kalender für alle zeigen/.test(await t.text(ma)) && await ma.$eval('#kind-geburtstag-zeigen', e => e.checked));
+  await ma.click('#kind-geburtstag-zeigen');
+  await t.sleep(500); await t.geladen(ma);
+  t.ok('sie nimmt ihn weg: Rückmeldung, und am Server steht es', /Zurückgenommen/.test(await t.meldung(ma)) && (await t.api(ma, 'GET', `/api/kinder/${paul.id}`)).body.kind.geburtstag_zeigen === false, await t.meldung(ma));
+  t.ok('bei der Oma und bei der anderen Familie verschwindet „Paul wird 1" von selbst',
+    await kommt(h, () => !/Paul wird/.test(document.querySelector('.main').innerText)) && await kommt(w, () => !/Paul wird/.test(document.querySelector('.main').innerText)), (await t.text(h)).slice(-300));
+  await t.gehe(ma, 'start');
+  t.ok('die Mutter selbst sieht ihn weiter', /Paul wird 1/.test(await t.text(ma)));
+  await t.gehe(l, 'kinder');
+  text = await t.text(l);
+  t.ok('das Team sieht ihn ohnehin (es führt den Steckbrief)', /Paul Sommer/.test(text));
+  await t.gehe(ma, 'konto');
+  await ma.waitForSelector('#geburtstag-form', { timeout: 8000 });
+  text = await t.text(ma, '#konto-geburtstag');
+  t.ok('„Mein Konto": Karte „Mein Geburtstag" — Tag und Monat, kein Jahr; hinterlegt, aber nicht freigegeben',
+    /nur Tag und Monat, kein Jahr/.test(text) && Number(await ma.$eval('#gb-tag', e => e.value)) >= 1 && !(await ma.$eval('#gb-zeigen', e => e.checked)) && !(await ma.$('#konto-geburtstag input[type=date]')), text);
+  await ma.click('#gb-zeigen');
+  await ma.click('#geburtstag-form button[type=submit]');
+  await t.sleep(400);
+  t.ok('sie gibt ihren eigenen frei: bei der Oma erscheint „Maria Sommer hat Geburtstag" von selbst',
+    /steht jetzt für alle im Kalender/.test(await t.meldung(ma)) && await steht(h, '.main', 'Maria Sommer hat Geburtstag'), (await t.text(h)).slice(-300));
+  await t.gehe(h, 'konto');
+  await h.waitForSelector('#geburtstag-form', { timeout: 8000 });
+  text = await t.text(h);
+  t.ok('auch die Oma hat unter „Mein Konto" ihre Kontaktdaten und ihren Geburtstag — mit dem passenden Hinweis',
+    /Meine Kontaktdaten/.test(text) && /wenn du abholst oder im Notfall/.test(text) && /Mein Geburtstag/.test(text) && !/Vornamen meines Kindes/.test(text), text.slice(0, 300));
+  await h.type('#kk-telefon', '0000 121212');
+  await h.click('#kontakt-profil-form button[type=submit]');
+  await t.sleep(400);
+  const beiLeitung = (await t.api(l, 'GET', `/api/familien/${sommer.id}/bezugspersonen`)).body.bezugspersonen.find(x => x.name === 'Helga Sommer');
+  t.ok('die Nummer, die sie selbst einträgt, hat die Betreuung sofort bei der Bezugsperson', beiLeitung.telefon_profil === '0000 121212', beiLeitung);
+  await t.gehe(l, `kinder/${paul.id}`);
+  t.ok('… und sie steht im Steckbrief unter „Dürfen abholen"', /Helga Sommer \(Oma\) · 0000 121212/.test(await t.text(l)), (await t.text(l)).slice(300, 900));
+  await t.gehe(h, 'start'); await t.gehe(ma, 'start'); await t.gehe(l, 'heute');
+  t.fehlerfrei();
   // Sie darf nicht überall dasselbe: melden und Stundennachweis nur für das eigene Kind — die Auswahl bietet nur an, was geht
   await t.gehe(w, 'abwesenheit');
   await w.click('#abw-neu');

@@ -58,6 +58,32 @@
     r.body.user.ist_eltern === false && r.body.user.familien === 1 && r.body.user.f_rechte.abholen === true && r.body.user.f_rechte.kalender === true
     && r.body.user.f_rechte.melden === false && r.body.user.f_rechte.nachrichten === false && r.body.user.f_rechte.tagesnotiz === false, r.body.user);
 
+  // ── Kontaktdaten: jeder trägt seine eigenen in sein Profil ein ──────────────────────────────
+  t.abschnitt('Die Bezugsperson trägt ihre Kontaktdaten selbst in ihr Profil ein');
+  const eintrag = async (token) => (await t.req('GET', `/api/familien/${sommer.id}/bezugspersonen`, token)).body.bezugspersonen.find(x => x.id === oma.id);
+  const inListe = async (token) => (await t.req('GET', '/api/kontakte', token)).body.eltern.find(k => k.name === 'Helga Sommer') || null;
+  r = await t.req('PUT', '/api/kontakte/mein-profil', omaT, { telefon: '0171 5550001', telefon_zeigen: false, zeigen: false });
+  t.ok('Telefon ins eigene Profil → 200', r.status === 200 && r.body.telefon === '0171 5550001', r.body);
+  let e1 = await eintrag(t.leitung), e2 = await eintrag(mama.token);
+  t.ok('die Betreuung sieht die selbst eingetragene Nummer in der Liste der Bezugspersonen — neben der, die die Familie eingetragen hat',
+    e1.telefon_profil === '0171 5550001' && e1.telefon === '0171 1111111', e1);
+  t.ok('die Eltern sehen sie erst mit ihrem Haken (bis dahin: was sie selbst eingetragen haben)', e2.telefon_profil === null && e2.telefon === '0171 1111111', e2);
+  r = await t.req('GET', `/api/kinder/${emma.id}`, t.leitung);
+  t.ok('auch im Steckbrief des Kindes steht sie fürs Team', r.body.kind.bezugspersonen[0].telefon_profil === '0171 5550001');
+  let k1 = await inListe(wilma.token), k2 = await inListe(mama.token), k3 = await inListe(t.leitung);
+  t.ok('Kontaktliste ohne Haken: Andere Familien finden sie nicht; die eigene Familie und das Team schon', k1 === null && !!k2 && !!k3, [k1, k2, k3]);
+  t.ok('… das Team mit Nummer, die eigene Familie ohne', k3.telefon === '0171 5550001' && k2.telefon === null, [k3.telefon, k2.telefon]);
+  r = await t.req('PUT', '/api/kontakte/mein-profil', omaT, { telefon: '0171 5550001', telefon_zeigen: true, zeigen: true });
+  e2 = await eintrag(mama.token);
+  t.ok('mit ihren Haken: Die Eltern sehen die Nummer', r.status === 200 && e2.telefon_profil === '0171 5550001', e2);
+  k1 = await inListe(wilma.token); k2 = await inListe(mama.token);
+  t.ok('… andere Familien finden SIE in der Kontaktliste — ohne die Familie und ohne die Vornamen der Kinder (die gibt nicht sie frei)',
+    !!k1 && k1.bezugsperson === true && k1.telefon === '0171 5550001' && k1.familie === '' && k1.familie_id === null && k1.kinder.length === 0 && !/Emma|Paul|Sommer"/.test(JSON.stringify({ ...k1, name: '' })), k1);
+  t.ok('Gegenprobe: Die eigene Familie sieht, wozu sie gehört', k2.familie === 'Familie Sommer' && k2.kinder.length === 2, k2);
+  await t.req('PUT', '/api/kontakte/mein-profil', omaT, { telefon: '', zeigen: false });
+  e1 = await eintrag(t.leitung);
+  t.ok('löscht sie ihre Nummer wieder, gilt die der Familie', e1.telefon_profil === null && e1.telefon === '0171 1111111', e1);
+
   // ── 3. Was sie mit den Vorgabe-Haken sieht und darf ─────────────────────────────────────────
   t.abschnitt('Mit den Vorgabe-Haken: Kinder der Familie, Kalender, Aushänge — sonst nichts');
   r = await lesen(omaT, '/api/kinder');

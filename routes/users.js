@@ -118,7 +118,7 @@ router.get('/meine-daten', authenticate, (req, res) => {
     konto: eine(`SELECT ${AUSGABE} FROM users WHERE id = ?`, uid),
     zwei_faktor: { eingerichtet: zweiFaktor.eingerichtet(db, uid), vertraute_geraete: alle('SELECT user_agent, confirmed_at, last_used_at FROM twofa_devices WHERE user_id = ?', uid) },
     profilbild: !!eine('SELECT 1 AS da FROM user_avatars WHERE user_id = ?', uid),
-    kontakt_freigaben: eine('SELECT zeigen, info, telefon, telefon_zeigen, email, email_zeigen, geaendert FROM kontakt_profil WHERE user_id = ?', uid),
+    kontakt_freigaben: eine('SELECT zeigen, info, telefon, telefon_zeigen, email, email_zeigen, geburtstag, geburtstag_zeigen, geaendert FROM kontakt_profil WHERE user_id = ?', uid),
     benachrichtigungen: { schalter: eine('SELECT * FROM push_prefs WHERE user_id = ?', uid), geraete: alle('SELECT user_agent, created_at FROM push_subscriptions WHERE user_id = ?', uid) },
     protokoll: alle('SELECT ts, action, details FROM audit_logs WHERE user_id = ? ORDER BY ts DESC LIMIT 1000', uid),
     gelesene_aushaenge: alle('SELECT entry_id, gelesen_am, bestaetigt_am FROM bulletin_gelesen WHERE user_id = ?', uid),

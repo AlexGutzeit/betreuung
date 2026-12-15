@@ -71,7 +71,11 @@ const { berlinHeute } = require('../zeit');
   bezug(fWinter, 'Ute Brandt', 'Nachbarin', '0000 222222');
   bezug(fBerg, 'Karl Berger', 'Opa', '0000 333333', { notfall: true });
   db.prepare('INSERT INTO kontakt_profil (user_id, zeigen, telefon, telefon_zeigen, email, email_zeigen, info) VALUES (?, 1, ?, 1, ?, 0, ?)').run(wilma, '0000 444444', 'wilma@example.org', 'Wir suchen eine Fahrgemeinschaft aus Richtung Bahnhof.');
-  db.prepare('INSERT INTO kontakt_profil (user_id, zeigen, telefon, telefon_zeigen) VALUES (?, 0, ?, 1)').run(leitung, '0000 555555');
+  // Geburtstage: Die Leitung hat ihren freigegeben (in sechs Tagen), Maria hat ihren hinterlegt, aber nicht freigegeben.
+  db.prepare('INSERT INTO kontakt_profil (user_id, zeigen, telefon, telefon_zeigen, geburtstag, geburtstag_zeigen) VALUES (?, 0, ?, 1, ?, 1)').run(leitung, '0000 555555', tag(6).slice(5));
+  db.prepare('INSERT INTO kontakt_profil (user_id, zeigen, geburtstag, geburtstag_zeigen) VALUES (?, 0, ?, 0)').run(maria, tag(2).slice(5));
+  // Pauls Eltern haben seinen Geburtstag freigegeben — er steht bei allen im Kalender. Die übrigen Kinder nicht.
+  db.prepare('UPDATE kinder SET geburtstag_zeigen = 1 WHERE id = ?').run(paul);
 
   // Anwesenheit der letzten vier Wochen (ohne heute) — damit der Stundennachweis etwas zeigt
   for (let n = -28; n < 0; n++) {

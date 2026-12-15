@@ -97,6 +97,28 @@ bekommt 409 mit dem Namen des Schnelleren. `…/freigeben` macht sie wieder offe
 Meldung ohne Kategorie raus (kommt also immer an). Der Zeitplaner erinnert einmal
 (`abholanfragenErinnern`, Einstellung `abholanfrage_erinnerung_min`, 0 = aus).
 
+### Freigaben: jeder für sich und sein Kind
+
+Was über einen Menschen Auskunft gibt und nicht zur Arbeit der Betreuung gebraucht wird, sehen andere nur, wenn
+**derjenige selbst** es freigegeben hat — für ein Kind seine Eltern. Das Team setzt solche Freigaben nicht
+stellvertretend, auch nicht die Leitung.
+
+- **Geburtstag eines Kindes** (`kinder.geburtstag_zeigen`): Team und Eltern sehen ihn immer, alle anderen — andere
+  Familien und auch die eigenen Bezugspersonen — nur mit Freigabe (`rechte.siehtGeburtstag`). Das gilt für
+  Kalender und Startseite (`termine.geburtstageIm`), für Geburtsdatum und Alter im Steckbrief und für „geboren am"
+  im Stundennachweis. Die Route nimmt das Feld nur von den Eltern an (`NUR_ELTERN` in `routes/familien.js`); ein
+  neues Kind beginnt ohne Freigabe.
+- **Geburtstag eines Erwachsenen** (`kontakt_profil.geburtstag` als `MM-TT`, bewusst ohne Jahr, dazu
+  `geburtstag_zeigen`): steht für niemanden im Kalender, auch nicht fürs Team, solange der Haken fehlt.
+- **Kontaktdaten** (`kontakt_profil`): Telefon und E-Mail sieht die Betreuung, andere nur mit Haken. Eltern stehen
+  mit Familie und den Vornamen ihrer Kinder in der Kontaktliste — eine Bezugsperson gibt nur *sich* frei, also
+  ohne Familie und Kinder. Ihre selbst eingetragene Nummer erscheint in der Liste der Bezugspersonen als
+  `telefon_profil` und geht der vor, die die Familie eingetragen hat.
+- Im Protokoll steht, **wer** freigegeben hat, nie der Inhalt (kein Datum, keine Nummer).
+
+Neue Angaben dieser Art bekommen denselben Zuschnitt: Vorgabe „nein", ein Haken beim Betroffenen, eine Stelle
+am Server, die entscheidet, was das Haus verlässt.
+
 ### Löschen
 
 Was aufbewahrt werden muss, hängt hier am **Kind** und an der **Familie** (Anwesenheit, Stundennachweis,

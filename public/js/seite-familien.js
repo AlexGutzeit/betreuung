@@ -192,7 +192,7 @@ async function bezugFormular(familie, alt) {
         <div class="form-group"><label for="bz-name">Name</label><input type="text" class="form-control" id="bz-name" maxlength="80" value="${esc(b.name || '')}" placeholder="z. B. Helga Sommer" autocomplete="off"${b.konto ? ' readonly title="Der Name kommt vom Zugang dieser Person"' : ''}></div>
         <div class="form-group"><label for="bz-beziehung">Wer ist das für das Kind?</label><input type="text" class="form-control" id="bz-beziehung" maxlength="60" value="${esc(b.beziehung || '')}" placeholder="z. B. Oma, Onkel, Nachbarin" autocomplete="off"></div>
       </div>
-      <div class="form-group"><label for="bz-telefon">Telefon</label><input type="tel" class="form-control" id="bz-telefon" maxlength="40" value="${esc(b.telefon || '')}"></div>
+      <div class="form-group"><label for="bz-telefon">Telefon</label><input type="tel" class="form-control" id="bz-telefon" maxlength="40" value="${esc(b.telefon || '')}">${b.telefon_profil ? `<div class="push-hint">Selbst im Profil eingetragen: <strong>${esc(b.telefon_profil)}</strong> — diese Nummer zeigt die App im Steckbrief an.</div>` : ''}</div>
       <div class="form-group"><label for="bz-notiz">Notiz (freiwillig)</label><input type="text" class="form-control" id="bz-notiz" maxlength="300" value="${esc(b.notiz || '')}" placeholder="z. B. nur dienstags"></div>
       <label class="wahl wahl--zeile"><input type="checkbox" id="bz-abholen"${b.abholen ? ' checked' : ''}> <strong>darf abholen</strong></label>
       <label class="wahl wahl--zeile"><input type="checkbox" id="bz-notfall"${b.notfall ? ' checked' : ''}> im Notfall anrufen</label>

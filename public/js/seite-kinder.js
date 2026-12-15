@@ -213,7 +213,9 @@ function kindZeichnen(main, k) {
   const betreuung = [k.betreuung_von ? 'seit ' + datum(k.betreuung_von) : '', k.betreuung_bis ? 'bis ' + datum(k.betreuung_bis) : ''].filter(Boolean).join(' ');
   const personen = k.bezugspersonen || [];
   const abholer = personen.filter(x => x.abholen), notfall = personen.filter(x => x.notfall), sonst = personen.filter(x => !x.abholen && !x.notfall);
-  const person = (x) => `<li><strong>${esc(x.name)}</strong>${x.beziehung ? ` (${esc(x.beziehung)})` : ''}${x.telefon ? ` · <a href="tel:${esc(x.telefon.replace(/[^+0-9]/g, ''))}">${esc(x.telefon)}</a>` : ''}${x.konto_id && !bezug ? ' <span class="marke marke--info" title="Hat einen eigenen Zugang zur App">mit Zugang</span>' : ''}</li>`;
+  // Die Nummer, die die Person selbst in ihr Profil geschrieben hat, geht vor — sie ist die aktuellere
+  const nummer = (x) => x.telefon_profil || x.telefon || '';
+  const person = (x) => `<li><strong>${esc(x.name)}</strong>${x.beziehung ? ` (${esc(x.beziehung)})` : ''}${nummer(x) ? ` · <a href="tel:${esc(nummer(x).replace(/[^+0-9]/g, ''))}">${esc(nummer(x))}</a>` : ''}${x.konto_id && !bezug ? ' <span class="marke marke--info" title="Hat einen eigenen Zugang zur App">mit Zugang</span>' : ''}</li>`;
   // Wer genau ein Kind hat, hat keine Liste, zu der es zurückginge
   const zurueck = team || (S._kinderZahl || 0) > 1;
   const zeigtTag = team || eltern || r.tagesnotiz;
@@ -227,9 +229,15 @@ function kindZeichnen(main, k) {
         ${k.in_betreuung ? '' : '<span class="marke marke--aus">zurzeit nicht in Betreuung</span>'}</div>
       ${pflegen ? '<button class="btn btn-outline" id="kind-stamm">Stammdaten ändern</button>' : ''}
     </div>
+    ${eltern && k.geburtsdatum ? `<div class="card steck-geburtstag">
+      <label class="wahl wahl--zeile"><input type="checkbox" id="kind-geburtstag-zeigen"${k.geburtstag_zeigen ? ' checked' : ''}>
+        <span><strong>${esc(k.vorname)}s Geburtstag im Kalender für alle zeigen</strong>
+        <span class="push-hint steck-geburtstag-hinweis">Ohne Haken sehen ihn nur ihr und die Betreuung. Mit Haken steht „${esc(k.vorname)} wird …" im Kalender und auf der Startseite der anderen Familien und eurer Bezugspersonen. Das entscheidet ihr — jederzeit änderbar.</span></span></label>
+    </div>` : ''}
     ${k.allergien ? `<div class="card steck-allergie"><h3>&#9888;&#65039; Allergien und Unverträglichkeiten</h3><p>${textHtml(k.allergien)}</p></div>` : ''}
     <div class="card">
       <div class="karten-kopf"><h3>Betreuung</h3></div>
+      ${team && k.geburtsdatum ? feldZeile('Geburtstag im Kalender', k.geburtstag_zeigen ? 'für alle sichtbar — von den Eltern freigegeben' : 'nur für die Eltern und das Team <span class="push-hint">(freigeben können ihn nur die Eltern, in ihrem Steckbrief)</span>') : ''}
       ${feldZeile('In Betreuung', betreuung, 'ohne festen Beginn')}
       ${feldZeile('Gebuchte Zeit', esc(zeitenText(k.zeiten)) + (zeitenSumme(k.zeiten) ? ` <span class="marke">${zeitenSumme(k.zeiten)}</span>` : ''))}
       ${(zeigtTag || team) ? `<div class="steck-knoepfe">
@@ -265,6 +273,15 @@ function kindZeichnen(main, k) {
     neu(await kindFormular(k, k.familie_id, familien));
   });
   document.getElementById('kind-gesundheit')?.addEventListener('click', async () => neu(await kindGesundheitFormular(k)));
+  document.getElementById('kind-geburtstag-zeigen')?.addEventListener('change', async (e) => {
+    const an = e.target.checked;
+    e.target.disabled = true;
+    try {
+      const r = await api('PUT', `/api/kinder/${k.id}`, { geburtstag_zeigen: an });
+      toast(an ? `Freigegeben — ${k.vorname}s Geburtstag steht jetzt für alle im Kalender.` : 'Zurückgenommen — den Geburtstag sehen nur noch ihr und die Betreuung.', 'success', 5000);
+      neu(r.kind);
+    } catch (err) { e.target.checked = !an; e.target.disabled = false; toast(err.message, 'error'); }
+  });
   document.getElementById('kind-kontakte')?.addEventListener('click', async () => neu(await bezugspersonenFormular(k)));
   document.getElementById('kind-nachweis')?.addEventListener('click', () => { S._nachweisKind = k.id; });
   if (zielNehmen('kind')) hervorheben(main.querySelector('.steck-kopf'));

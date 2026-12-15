@@ -241,7 +241,11 @@
 
   const tina = await t.anmelden('tina.probe', { passwort: startPw });
   let text = await t.text(tina);
-  t.ok('Tina kann sich anmelden und sieht Mia — und nur Mia', /Mia/.test(text) && !/Emma|Finn|Lina|Noah|Paul/.test(text), text.slice(0, 300));
+  const karten = await tina.$$eval('.start-kind-name', ns => ns.map(n => n.textContent.trim()));
+  // Von den anderen Kindern steht bei ihr nur, was deren Eltern freigegeben haben: Pauls Geburtstag (Beispieldaten)
+  const ohneGeburtstage = text.replace(/Geburtstage.*$/, '');
+  t.ok('Tina kann sich anmelden und sieht Mia — und nur Mia', JSON.stringify(karten) === '["Mia"]' && !/Emma|Finn|Lina|Noah|Paul/.test(ohneGeburtstage), text.slice(0, 300));
+  t.ok('… von den anderen Kindern nur den freigegebenen Geburtstag („Paul wird 1"), sonst keinen', /Paul wird 1/.test(text) && !/Emma wird|Finn wird|Lina wird|Noah wird/.test(text), text.slice(-300));
   t.ok('die App bittet sie, das Startpasswort zu ändern', /Dein Passwort hat jemand für dich vergeben/.test(text));
   t.fehlerfrei();
 

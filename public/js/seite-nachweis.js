@@ -82,7 +82,7 @@ async function renderKontakte() {
       ${avatarHtml(k, 48, 'initialen')}
       <div class="kontakt-text">
         <strong>${esc(k.name)}</strong>${k.selbst ? ' <span class="marke">das bist du</span>' : ''}
-        <div class="kontakt-rolle">${k.team ? roleName(k.role) : `${k.bezugsperson ? 'Bezugsperson · ' : ''}${esc(k.familie)}${k.kinder && k.kinder.length ? ' · ' + (k.kinder.length === 1 ? 'Kind: ' : 'Kinder: ') + k.kinder.map(esc).join(', ') : ''}`}
+        <div class="kontakt-rolle">${k.team ? roleName(k.role) : `${[k.bezugsperson ? 'Bezugsperson' : '', esc(k.familie)].filter(Boolean).join(' · ')}${k.kinder && k.kinder.length ? ' · ' + (k.kinder.length === 1 ? 'Kind: ' : 'Kinder: ') + k.kinder.map(esc).join(', ') : ''}`}
           ${istTeam() && !k.team && !k.in_liste ? ' <span class="marke marke--aus" title="Andere Familien sehen diesen Eintrag nicht">nur fürs Team sichtbar</span>' : ''}</div>
         ${k.info ? `<div class="kontakt-info">${textHtml(k.info)}</div>` : ''}
         <div class="kontakt-wege">${k.telefon ? tel(k.telefon) : ''}${k.email ? `<a href="mailto:${esc(k.email)}">&#9993;&#65039; ${esc(k.email)}</a>` : ''}

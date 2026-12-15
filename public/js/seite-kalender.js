@@ -245,7 +245,7 @@ async function renderKalender() {
       <div class="kal-tag-datum"><strong>${WT_KURZ[wochentagVon(tag) - 1]}</strong><span>${Number(tag.slice(8))}.</span></div>
       <div class="kal-tag-eintraege">
         ${x.feiertag ? `<div class="kal-zeile kal-zeile--feiertag">&#127881; ${esc(x.feiertag)}</div>` : ''}
-        ${x.geburtstage.map(g => `<div class="kal-zeile kal-zeile--geburtstag">&#127874; ${esc(g.name)} wird ${g.alter}</div>`).join('')}
+        ${x.geburtstage.map(g => `<div class="kal-zeile kal-zeile--geburtstag">&#127874; ${geburtstagText(g)}</div>`).join('')}
         ${x.termine.map(t => `<button type="button" class="kal-zeile kal-zeile--${esc(t.art)}" data-termin="${t.id}">
           <span>${TERMIN_SYMBOL[t.art] || ''} <strong>${esc(t.titel)}</strong>${t.von_zeit && t.datum === tag ? ` · ${t.von_zeit}${t.bis_zeit ? '–' + t.bis_zeit : ''}` : ''}${t.bis_datum ? ` <span class="marke">${zeitraumKurz(t.datum, t.bis_datum)}</span>` : ''}${t.nur_team ? ' <span class="marke">nur Team</span>' : ''}${t.serie ? ' <span title="Serie">&#128257;</span>' : ''}</span>
           ${t.mitbringen.length ? `<span class="kal-zeile-mit">&#127890; ${t.mitbringen.map(esc).join(', ')}</span>` : ''}

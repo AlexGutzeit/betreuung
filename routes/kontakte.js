@@ -8,13 +8,17 @@
 //   * Das Team sieht alle Eltern, und was sie an Telefon/E-Mail hinterlegt haben — wer seine Nummer in die
 //     App schreibt, will, dass die Betreuung sie hat. Das Formular sagt das dazu.
 //   * Der Infotext erscheint, sobald er nicht leer ist — ihn zu schreiben IST die Freigabe.
-// Bewusst NICHT hier: Geburtstage, Abwesenheiten, Adressen.
+// Bewusst NICHT in der Liste: Geburtstage, Abwesenheiten, Adressen.
+//
+// Der EIGENE Geburtstag (Tag und Monat, ohne Jahr) liegt ebenfalls im Profil — er erscheint aber nicht hier, sondern
+// im Kalender, und nur mit eigenem Haken (/mein-geburtstag unten, routes/termine.js → geburtstageIm).
 const express = require('express');
 const fs = require('fs');
 const sharp = require('sharp');
 const { getDb } = require('../database/init');
 const { authenticate } = require('../middleware/auth');
 const { logAudit } = require('../audit');
+const { broadcast } = require('../sse');
 const rechte = require('../rechte');
 const { dateiFuer } = require('./avatare');
 
@@ -57,10 +61,13 @@ function sichtbar(db, u, betrachter) {
     // deren Bezugsperson es ist.
     const verb = rechte.verbindungen(db, u);
     const v = verb.find(x => x.art === 'eltern') || verb[0];
-    aus.familie_id = v ? v.familie_id : null;
-    aus.familie = v ? v.familie : '';
     aus.bezugsperson = !!v && v.art === 'bezug';
-    aus.kinder = v ? db.prepare('SELECT vorname FROM kinder WHERE familie_id = ? AND deleted_at IS NULL ORDER BY vorname COLLATE NOCASE').all(v.familie_id).map(k => k.vorname) : [];
+    // Eltern stehen mit Familie und den Vornamen ihrer Kinder in der Liste — das ist IHRE Freigabe. Eine Bezugsperson
+    // gibt nur sich selbst frei: Für andere Familien steht sie ohne die Familie und ohne deren Kinder da.
+    const mitFamilie = !!v && (!aus.bezugsperson || betrachterTeam || selbst || (betrachter.role === 'eltern' && rechte.teilenFamilie(db, betrachter, u)));
+    aus.familie_id = mitFamilie ? v.familie_id : null;
+    aus.familie = mitFamilie ? v.familie : '';
+    aus.kinder = mitFamilie ? db.prepare('SELECT vorname FROM kinder WHERE familie_id = ? AND deleted_at IS NULL ORDER BY vorname COLLATE NOCASE').all(v.familie_id).map(k => k.vorname) : [];
     aus.in_liste = !!p.zeigen;   // für das Team: steht diese Person auch für andere Familien drin?
   }
   aus.vcard = !!(aus.telefon || aus.email);
@@ -116,6 +123,45 @@ router.put('/mein-profil', authenticate, (req, res) => {
   logAudit(db, { userId: req.user.id, username: req.user.username, action: 'kontakt_profil',
     details: `${rechte.istEltern(req.user) ? `In der Liste: ${zeigen ? 'ja' : 'nein'} · ` : ''}Infotext: ${info ? 'sichtbar' : 'leer'} · Telefon: ${stand(telefon, telefonZeigen)} · E-Mail: ${stand(email, emailZeigen)}`, ip: req.ip });
   res.json({ zeigen, info, telefon, telefon_zeigen: telefonZeigen, email, email_zeigen: emailZeigen });
+});
+
+// ── Der eigene Geburtstag (Mein Konto → „Geburtstag") ───────────────────────────────────────────
+// Jeder entscheidet für SICH, ob sein Geburtstag im Kalender für alle steht (Alex, 15.12.2026). Gespeichert wird
+// nur Tag und Monat ('MM-TT'): Im Kalender steht „… hat Geburtstag", kein Alter. Immer gegen req.user.id.
+const TAGE_IM_MONAT = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+const geburtstagAusgeben = (p) => {
+  const g = p && p.geburtstag ? String(p.geburtstag) : '';
+  return { tag: g ? Number(g.slice(3, 5)) : null, monat: g ? Number(g.slice(0, 2)) : null, zeigen: !!(g && p.geburtstag_zeigen) };
+};
+router.get('/mein-geburtstag', authenticate, (req, res) => {
+  res.json(geburtstagAusgeben(profilVon(getDb(), req.user.id)));
+});
+
+router.put('/mein-geburtstag', authenticate, (req, res) => {
+  const e = req.body || {};
+  const leer = (v) => v === null || v === undefined || v === '';
+  let wert = null;
+  if (!leer(e.tag) || !leer(e.monat)) {
+    const tag = Number(e.tag), monat = Number(e.monat);
+    if (!Number.isInteger(monat) || monat < 1 || monat > 12 || !Number.isInteger(tag) || tag < 1 || tag > TAGE_IM_MONAT[monat - 1]) {
+      return res.status(400).json({ error: 'Bitte gib Tag und Monat an, die es gibt — z. B. 14. März.' });
+    }
+    wert = `${String(monat).padStart(2, '0')}-${String(tag).padStart(2, '0')}`;
+  }
+  const zeigen = !!e.zeigen && !!wert;   // ein Haken ohne Datum ergibt keinen Sinn
+  const db = getDb();
+  const vorher = geburtstagAusgeben(profilVon(db, req.user.id));
+  db.prepare(`INSERT INTO kontakt_profil (user_id, geburtstag, geburtstag_zeigen, geaendert) VALUES (?, ?, ?, strftime('%Y-%m-%d %H:%M:%f','now'))
+              ON CONFLICT(user_id) DO UPDATE SET geburtstag = excluded.geburtstag, geburtstag_zeigen = excluded.geburtstag_zeigen, geaendert = excluded.geaendert`)
+    .run(req.user.id, wert, zeigen ? 1 : 0);
+  const nachher = geburtstagAusgeben(profilVon(db, req.user.id));
+  if (JSON.stringify(vorher) !== JSON.stringify(nachher)) {
+    // Ins Protokoll gehört, OB er sichtbar ist — nicht das Datum
+    logAudit(db, { userId: req.user.id, username: req.user.username, action: 'geburtstag_freigabe',
+      details: `Eigener Geburtstag: ${!wert ? 'nicht hinterlegt' : (zeigen ? 'im Kalender für alle freigegeben' : 'hinterlegt, nicht freigegeben')}`, ip: req.ip });
+    if (vorher.zeigen || nachher.zeigen) broadcast('termine', req.headers['x-tab-id']);
+  }
+  res.json(nachher);
 });
 
 // ── vCard („Ins Telefonbuch übernehmen") ────────────────────────────────────────────────────────

@@ -19,6 +19,7 @@ async function renderKonto() {
       <div class="welcome-section" id="push-card"><div class="loading"><div class="spinner"></div></div></div>
       <div class="welcome-section" id="konto-avatar"></div>
       <div class="welcome-section" id="konto-kontakt"></div>
+      <div class="welcome-section" id="konto-geburtstag"></div>
       <div class="welcome-section" id="konto-2fa"><div class="loading"><div class="spinner"></div></div></div>
       <div class="welcome-section" id="konto-geraete" style="display:none"></div>
       <div class="welcome-section" id="konto-sicherheit"></div>
@@ -30,6 +31,7 @@ async function renderKonto() {
   initPushCard();
   await kontoAvatarKarte();
   await kontoKontaktKarte();
+  await kontoGeburtstagKarte();
   await kontoZweiFaktorKarte();
   kontoSicherheitKarte();
   // Von der Startseite hierher geschickt („Bitte ändere dein Startpasswort")? Dann die Karte zeigen.
@@ -117,17 +119,19 @@ async function kontoKontaktKarte() {
   let p;
   try { p = await api('GET', '/api/kontakte/mein-profil'); } catch (_) { k.style.display = 'none'; return; }
   if (!p || !k.isConnected) return;
-  const eltern = istEltern();
-  const wem = eltern ? 'auch den anderen Familien zeigen' : 'auch den Eltern zeigen';
+  const eltern = istEltern(), bezug = nurBezugsperson();
+  const wem = bezug ? 'auch den Familien zeigen' : (eltern ? 'auch den anderen Familien zeigen' : 'auch den Eltern zeigen');
   k.innerHTML = `
-    <h3>&#129309; Kontaktliste</h3>
-    <p class="kollegen-konto-hinweis">${eltern
+    <h3>&#129309; Meine Kontaktdaten</h3>
+    <p class="kollegen-konto-hinweis">${bezug
+      ? 'Telefon und E-Mail, die du hier einträgst, sieht <strong>die Betreuung</strong> — so erreicht sie dich, wenn du abholst oder im Notfall. Die Eltern und <strong>andere Familien</strong> sehen sie nur mit deinem Haken.'
+      : eltern
       ? 'Telefon und E-Mail, die du hier einträgst, sieht <strong>die Betreuung</strong> — so erreicht sie dich. Ob auch die <strong>anderen Familien</strong> dich in der Kontaktliste finden, entscheidest du mit den Haken. Alles ist freiwillig und jederzeit zurückzunehmen.'
       : 'Du stehst als Teil des Teams in der Kontaktliste. Telefon und E-Mail sieht das <strong>Team</strong> immer; die <strong>Eltern</strong> nur mit Haken.'}</p>
     <div class="error-msg" id="kk-fehler"></div>
     <form id="kontakt-profil-form">
       ${eltern ? `<div class="form-group">
-        <label class="kk-haken"><input type="checkbox" id="kk-zeigen"${p.zeigen ? ' checked' : ''}> <strong>Ich möchte in der Kontaktliste stehen</strong> — mit meinem Namen und dem Vornamen meines Kindes</label>
+        <label class="kk-haken"><input type="checkbox" id="kk-zeigen"${p.zeigen ? ' checked' : ''}> <strong>Ich möchte in der Kontaktliste stehen</strong> — ${bezug ? 'mit meinem Namen' : 'mit meinem Namen und dem Vornamen meines Kindes'}</label>
       </div>` : ''}
       <div class="form-group">
         <label for="kk-telefon">Telefon</label>
@@ -178,6 +182,45 @@ async function kontoKontaktKarte() {
   });
 }
 
+
+// Der eigene Geburtstag: Tag und Monat, ohne Jahr. Im Kalender für alle steht er nur mit eigenem Haken —
+// jeder entscheidet für sich (und die Eltern für ihr Kind: im Steckbrief). Regeln: routes/kontakte.js, routes/termine.js.
+async function kontoGeburtstagKarte() {
+  const k = document.getElementById('konto-geburtstag');
+  if (!k) return;
+  let g;
+  try { g = await api('GET', '/api/kontakte/mein-geburtstag'); } catch (_) { k.style.display = 'none'; return; }
+  if (!g || !k.isConnected) return;
+  const MONATE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+  const wahl = (von, bis, gewaehlt, text) => `<option value="">–</option>` + Array.from({ length: bis - von + 1 }, (_, i) => von + i)
+    .map(n => `<option value="${n}"${n === gewaehlt ? ' selected' : ''}>${text ? text(n) : n + '.'}</option>`).join('');
+  k.innerHTML = `
+    <h3>&#127874; Mein Geburtstag</h3>
+    <p class="kollegen-konto-hinweis">Freiwillig — und nur Tag und Monat, kein Jahr. Im Kalender und auf der Startseite der anderen steht „${esc(S.user.name)} hat Geburtstag" <strong>nur, wenn du den Haken setzt</strong>.${istElternteil() ? ' Den Geburtstag deines Kindes gibst du in seinem <a href="#/kinder">Steckbrief</a> frei.' : ''}</p>
+    <div class="error-msg" id="gb-fehler"></div>
+    <form id="geburtstag-form">
+      <div class="form-row" style="grid-template-columns:minmax(5rem,7rem) minmax(8rem,12rem)">
+        <div class="form-group"><label for="gb-tag">Tag</label><select class="form-control" id="gb-tag">${wahl(1, 31, g.tag)}</select></div>
+        <div class="form-group"><label for="gb-monat">Monat</label><select class="form-control" id="gb-monat">${wahl(1, 12, g.monat, (n) => MONATE[n - 1])}</select></div>
+      </div>
+      <label class="kk-haken"><input type="checkbox" id="gb-zeigen"${g.zeigen ? ' checked' : ''}${g.tag ? '' : ' disabled'}> <strong>Im Kalender für alle zeigen</strong></label>
+      <div class="kk-knoepfe"><button type="submit" class="btn btn-primary">Speichern</button></div>
+    </form>`;
+  const $g = (id) => document.getElementById(id);
+  const abgleich = () => { const da = !!($g('gb-tag').value && $g('gb-monat').value); $g('gb-zeigen').disabled = !da; if (!da) $g('gb-zeigen').checked = false; };
+  $g('gb-tag').addEventListener('change', abgleich); $g('gb-monat').addEventListener('change', abgleich);
+  $g('geburtstag-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $g('gb-fehler').textContent = ''; $g('gb-fehler').style.display = 'none';
+    try {
+      const r = await api('PUT', '/api/kontakte/mein-geburtstag', { tag: $g('gb-tag').value || null, monat: $g('gb-monat').value || null, zeigen: $g('gb-zeigen').checked });
+      toast(!r.tag ? 'Gespeichert — kein Geburtstag hinterlegt.' : (r.zeigen ? 'Gespeichert — dein Geburtstag steht jetzt für alle im Kalender.' : 'Gespeichert — dein Geburtstag ist nicht freigegeben, niemand sieht ihn.'), 'success', 5000);
+    } catch (err) {
+      $g('gb-fehler').textContent = err.message || 'Konnte nicht gespeichert werden';
+      $g('gb-fehler').style.display = 'block';
+    }
+  });
+}
 
 // ================================================================
 // Zuschnitt-Fenster fuers Profilbild

@@ -396,3 +396,11 @@ button.kal-zeile:hover { background: var(--primary-light); }
 .familien-ohne { border-left: 4px solid var(--warning); }
 .familien-ohne .familie-konto { margin-top: .4rem; }
 .bz-rechte { margin-top: .8rem; padding-top: .7rem; border-top: 1px solid var(--border); }
+
+/* Steckbrief: Freigabe des Geburtstags (nur Eltern) */
+.steck-geburtstag .wahl { align-items: flex-start; gap: .6rem; }
+.steck-geburtstag input { margin-top: .25rem; }
+.steck-geburtstag-hinweis { display: block; margin-top: .2rem; }
+
+#geburtstag-form .kk-knoepfe { margin-top: .9rem; }
+.steck-geburtstag .wahl { margin-bottom: 0; }

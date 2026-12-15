@@ -27,6 +27,11 @@ bei geschlossener App. Ein einzelner Node-Prozess mit einer SQLite-Datei — kei
 - **Bitte mitbringen:** Windeln, Wechselwäsche … — abhaken, wenn es gebracht ist.
 - **Tagesnotiz:** wie das Kind gegessen und geschlafen hat, ein paar Zeilen vom Tag.
 - **Steckbrief** des eigenen Kindes ansehen; Allergien, Hinweise und Kinderarzt selbst aktuell halten.
+- **Geburtstage nur mit Freigabe:** Den Geburtstag ihres Kindes sehen außer den Eltern und der Betreuung nur die,
+  für die ihn die Eltern freigeben — ein Haken im Steckbrief, dann steht er bei allen im Kalender. Den eigenen
+  Geburtstag (Tag und Monat, ohne Jahr) gibt jeder selbst unter „Mein Konto" frei. Jeder für sich und sein Kind.
+- **Eigene Kontaktdaten** (Telefon, E-Mail, ein paar Zeilen) trägt jeder unter „Mein Konto" ein: Die Betreuung
+  sieht sie immer, andere Familien nur mit Haken.
 - **Bezugspersonen** der Familie pflegen: Großeltern, Onkel, Nachbarn, Freunde — wer abholen darf und wen die
   Betreuung im Notfall anruft. Die Liste gilt für alle Kinder der Familie.
 - **Stundennachweis** je Monat, auch als PDF.
@@ -38,6 +43,8 @@ bei geschlossener App. Ein einzelner Node-Prozess mit einer SQLite-Datei — kei
 - Alles Weitere nur, wenn die Leitung es für diese Person anhakt: Kalender, Aushänge und Dokumente,
   Allergien im Steckbrief, krank melden, Nachrichten, Tagesnotiz und Stundennachweis.
 - Eine Bezugsperson braucht keinen Zugang: Ohne steht sie einfach in der Liste „darf abholen".
+- Mit Zugang trägt sie ihre Telefonnummer selbst ein — die Betreuung hat dann immer die aktuelle. Geburtstag und
+  Alter der Kinder sieht auch sie nur, wenn die Eltern den Geburtstag freigegeben haben.
 
 **Für das Team**
 
