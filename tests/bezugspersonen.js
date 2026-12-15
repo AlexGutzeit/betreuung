@@ -31,8 +31,8 @@
   let r = await t.req('POST', `/api/familien/${sommer.id}/bezugspersonen`, t.leitung, { name: 'Helga Sommer', beziehung: 'Oma', telefon: '0171 1111111', abholen: true, notfall: true });
   t.ok('anlegen → 201, ohne Zugang', r.status === 201 && r.body.bezugsperson.konto === null, r.body);
   const oma = r.body.bezugsperson;
-  t.ok('Vorgabe der Haken: Kalender, Aushänge, Gesundheit an — melden, Nachrichten, Tagesnotiz aus',
-    JSON.stringify(oma.rechte) === JSON.stringify({ abholen: true, kalender: true, aushang: true, gesundheit: true, melden: false, nachrichten: false, tagesnotiz: false }), oma.rechte);
+  t.ok('Vorgabe der Haken: Kalender und Aushänge an — Allergien sehen, melden, Nachrichten, Tagesnotiz aus',
+    JSON.stringify(oma.rechte) === JSON.stringify({ abholen: true, kalender: true, aushang: true, gesundheit: false, melden: false, nachrichten: false, tagesnotiz: false }) && oma.gesundheit === false, oma);
   r = await t.req('GET', '/api/familien', t.leitung);
   const fam = (id) => r.body.familien.find(f => f.id === id);
   t.ok('die Familienliste des Teams führt sie auf', fam(sommer.id).bezugspersonen.length === 1 && fam(sommer.id).bezugspersonen[0].name === 'Helga Sommer' && fam(winter.id).bezugspersonen.length === 0, fam(sommer.id));
@@ -88,7 +88,7 @@
   t.abschnitt('Mit den Vorgabe-Haken: Kinder der Familie, Kalender, Aushänge — sonst nichts');
   r = await lesen(omaT, '/api/kinder');
   t.ok('sieht Emma und Paul, nicht Finn', r.status === 200 && r.body.kinder.length === 2 && r.body.kinder.every(k => k.familie_id === sommer.id && k.art === 'bezug'), r.body);
-  t.ok('… mit Allergie (Haken „Gesundheit" ist an)', /SOMMER-ALLERGIE/.test(text(r)) && /SOMMER-ARZT/.test(text(r)));
+  t.ok('… ohne Allergien, Hinweise und Kinderarzt — die haben die Eltern für sie nicht freigegeben', !/SOMMER-ALLERGIE|SOMMER-HINWEIS|SOMMER-ARZT/.test(text(r)) && r.body.kinder[0].rechte.gesundheit === false);
   t.ok('… sieht die Eltern und sich selbst in der Liste der Bezugspersonen', r.body.kinder[0].eltern.length === 2 && r.body.kinder[0].bezugspersonen.length === 1);
   const LESBAR = ['/api/start', '/api/kinder', `/api/kinder/${emma.id}`, '/api/termine', `/api/termine/${termin.id}`, '/api/bulletin', '/api/documents', '/api/abholungen', '/api/badges',
     '/api/abwesenheiten', '/api/tagesnotizen', `/api/tagesnotizen?kind_id=${finn.id}`, '/api/nachrichten', '/api/vorrat', '/api/kontakte', '/api/auth/me', '/api/users/meine-stammdaten', '/api/users/meine-daten', '/api/push/prefs', '/api/avatare'];
@@ -101,10 +101,13 @@
   }
   const alles = gesammelt.join('\n');
   t.ok('ohne die Haken: keine Tagesnotiz, keine Vorrats-Bitte in irgendeiner Antwort', !/SOMMER-TAGESNOTIZ|SOMMER-WINDELN/.test(alles));
+  t.ok('ohne Freigabe der Eltern: Allergie, Hinweis und Kinderarzt in KEINER Antwort', !/SOMMER-ALLERGIE|SOMMER-HINWEIS|SOMMER-ARZT/.test(alles));
   r = await lesen(t.leitung, '/api/kinder');
   t.ok('Gegenprobe: Der Suchbegriff taugt — beim Team steht das Fremde drin', GEHEIM.test(text(r)));
   r = await lesen(mama.token, '/api/start');
   t.ok('Gegenprobe: Die Mutter sieht Tagesnotiz und Vorrats-Bitte', /SOMMER-TAGESNOTIZ/.test(text(r)) && /SOMMER-WINDELN/.test(text(r)));
+  r = await lesen(mama.token, '/api/kinder');
+  t.ok('Gegenprobe: … und Allergie, Hinweis, Kinderarzt ihres Kindes', /SOMMER-ALLERGIE/.test(text(r)) && /SOMMER-HINWEIS/.test(text(r)) && /SOMMER-ARZT/.test(text(r)));
 
   const ZU = [
     ['GET', `/api/kinder/${finn.id}`], ['PUT', `/api/kinder/${emma.id}`, { allergien: 'gehackt' }], ['DELETE', `/api/kinder/${emma.id}`],
@@ -129,13 +132,58 @@
 
   // ── 4. Jeder Haken einzeln ──────────────────────────────────────────────────────────────────
   t.abschnitt('Jeder Haken wirkt sofort — mit derselben Anmeldung');
-  await rechteSetzen(oma.id, { gesundheit: false });
-  r = await lesen(omaT, '/api/kinder');
-  t.ok('Gesundheit aus: Steckbrief ohne Allergien, Hinweise, Arzt', r.status === 200 && !/SOMMER-ALLERGIE|SOMMER-HINWEIS|SOMMER-ARZT/.test(text(r)) && r.body.kinder.length === 2);
+  // „Sieht Allergien und Hinweise" ist kein Recht vom Team, sondern eine Freigabe der Eltern (Alex, 15.12.2026: jeder für sich und sein Kind)
+  const GESUND = /SOMMER-ALLERGIE|SOMMER-HINWEIS|SOMMER-ARZT/;
+  const freigabe = () => t.db().prepare('SELECT gesundheit FROM bezugspersonen WHERE id = ?').get(oma.id).gesundheit;
+  r = await rechteSetzen(oma.id, { gesundheit: true });
+  t.ok('Allergien sehen: Die Leitung kann das NICHT anhaken (als Recht geschickt) — nichts geändert', r.status === 200 && r.body.unchanged === true && r.body.bezugsperson.gesundheit === false && freigabe() === 0, r.body);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, t.leitung, { gesundheit: true });
+  t.ok('… auch nicht als Feld der Person', r.status === 200 && r.body.bezugsperson.gesundheit === false && r.body.bezugsperson.rechte.gesundheit === false && freigabe() === 0, r.body);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, t.admin, { gesundheit: true, rechte: { gesundheit: true } });
+  t.ok('… und nicht der Admin', r.status === 200 && freigabe() === 0, r.body);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, omaT, { gesundheit: true });
+  t.ok('die Bezugsperson selbst gibt sich nichts frei → 404', r.status === 404 && freigabe() === 0, r.body);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, wilma.token, { gesundheit: true });
+  t.ok('Eltern einer ANDEREN Familie auch nicht → 404', r.status === 404 && freigabe() === 0, r.body);
   r = await lesen(omaT, `/api/kinder/${emma.id}`);
-  t.ok('… auch am einzelnen Kind', r.status === 200 && !/SOMMER-ALLERGIE|SOMMER-HINWEIS|SOMMER-ARZT/.test(text(r)));
+  t.ok('nach alledem sieht die Oma weiterhin keine Allergie', r.status === 200 && !GESUND.test(text(r)));
+  await t.gemeldet();
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, mama.token, { gesundheit: true });
+  t.ok('die Mutter gibt frei → 200', r.status === 200 && r.body.bezugsperson.gesundheit === true && r.body.bezugsperson.rechte.gesundheit === true && freigabe() === 1, r.body);
+  let prot = t.db().prepare("SELECT username, details FROM audit_logs WHERE action = 'bezugsperson_geaendert' ORDER BY id DESC LIMIT 1").get();
+  t.ok('im Protokoll: wer freigegeben hat — ohne ein Wort aus dem Steckbrief', prot.username === 'mama.sommer' && /Helga Sommer — sieht jetzt Allergien und Hinweise/.test(prot.details) && !GESUND.test(prot.details), prot);
+  let gm = await t.gemeldet();
+  t.ok('das Team erfährt es (wie jede Änderung der Eltern an den Bezugspersonen)', gm.an.includes('leitung') && !gm.an.includes('helga.sommer') && gm.meldungen.every(m => !GESUND.test(JSON.stringify(m))), gm.an);
+  r = await lesen(omaT, '/api/kinder');
+  t.ok('jetzt sieht die Oma Allergien, Hinweise und Kinderarzt — mit derselben Anmeldung', r.status === 200 && /SOMMER-ALLERGIE/.test(text(r)) && /SOMMER-HINWEIS/.test(text(r)) && /SOMMER-ARZT/.test(text(r)) && r.body.kinder.length === 2);
+  r = await lesen(omaT, `/api/kinder/${emma.id}`);
+  t.ok('… auch am einzelnen Kind, weiterhin ohne Einwilligungen und nur lesend', r.status === 200 && /SOMMER-ALLERGIE/.test(text(r)) && r.body.kind.einwilligungen.length === 0 && r.body.kind.art === 'bezug');
+  r = await t.req('PUT', `/api/kinder/${emma.id}`, omaT, { allergien: 'gehackt' });
+  t.ok('… ändern darf sie daran nichts → 403', r.status === 403, r.body);
+  r = await t.req('GET', '/api/auth/me', omaT);
+  t.ok('/me meldet die Freigabe (die Oberfläche zeigt die Karte danach)', r.body.user.f_rechte.gesundheit === true, r.body.user.f_rechte);
   r = await lesen(omaT, '/api/users/meine-daten');
-  t.ok('… und nicht über die Datenauskunft', r.status === 200 && !/SOMMER-ALLERGIE|SOMMER-HINWEIS|SOMMER-ARZT/.test(text(r)) && r.body.als_bezugsperson.length === 1, Object.keys(r.body));
+  t.ok('Datenauskunft der Oma: dass sie Allergien sehen darf — den Steckbrief des Kindes selbst nicht',
+    r.status === 200 && r.body.als_bezugsperson.length === 1 && r.body.als_bezugsperson[0].sieht_allergien_und_hinweise === 1 && !GESUND.test(text(r)), r.body.als_bezugsperson);
+  r = await lesen(mama.token, '/api/users/meine-daten');
+  t.ok('Datenauskunft der Mutter: für wen sie freigegeben hat', r.status === 200 && r.body.bezugspersonen_der_familie.length === 1 && r.body.bezugspersonen_der_familie[0].sieht_allergien_und_hinweise === 1, r.body.bezugspersonen_der_familie);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, t.leitung, { notiz: 'nur dienstags', gesundheit: false, rechte: { gesundheit: false } });
+  t.ok('ändert das Team etwas anderes, bleibt die Freigabe der Eltern stehen — zurücknehmen kann es sie auch nicht', r.status === 200 && r.body.bezugsperson.notiz === 'nur dienstags' && r.body.bezugsperson.gesundheit === true && freigabe() === 1, r.body);
+  r = await t.req('PUT', `/api/familien/bezugspersonen/${oma.id}`, papa.token, { gesundheit: false });
+  t.ok('der Vater nimmt die Freigabe zurück → 200', r.status === 200 && r.body.bezugsperson.gesundheit === false && freigabe() === 0, r.body);
+  prot = t.db().prepare("SELECT username, details FROM audit_logs WHERE action = 'bezugsperson_geaendert' ORDER BY id DESC LIMIT 1").get();
+  t.ok('… steht im Protokoll', prot.username === 'papa.sommer' && /sieht Allergien und Hinweise nicht mehr/.test(prot.details), prot);
+  r = await lesen(omaT, '/api/kinder');
+  t.ok('sofort: Steckbrief wieder ohne Allergien, Hinweise, Arzt', r.status === 200 && !GESUND.test(text(r)) && r.body.kinder.length === 2);
+  r = await lesen(omaT, `/api/kinder/${emma.id}`);
+  t.ok('… auch am einzelnen Kind', r.status === 200 && !GESUND.test(text(r)));
+  r = await t.req('POST', `/api/familien/${sommer.id}/bezugspersonen`, t.leitung, { name: 'Tante Test', gesundheit: true, rechte: { gesundheit: true } });
+  t.ok('neu angelegt vom Team: nie freigegeben, was auch geschickt wird', r.status === 201 && r.body.bezugsperson.gesundheit === false && r.body.bezugsperson.rechte.gesundheit === false, r.body);
+  await t.req('DELETE', `/api/familien/bezugspersonen/${r.body.bezugsperson.id}`, t.leitung);
+  r = await t.req('POST', `/api/familien/${sommer.id}/bezugspersonen`, mama.token, { name: 'Onkel Test', gesundheit: true });
+  t.ok('neu angelegt von den Eltern: Die Freigabe können sie gleich mitgeben', r.status === 201 && r.body.bezugsperson.gesundheit === true, r.body);
+  await t.req('DELETE', `/api/familien/bezugspersonen/${r.body.bezugsperson.id}`, mama.token);
+  await t.gemeldet();
 
   await rechteSetzen(oma.id, { melden: true });
   r = await t.req('POST', '/api/abwesenheiten', omaT, { kind_id: emma.id, art: 'krank', von: heute, bis: heute, kommentar: 'Fieber' });

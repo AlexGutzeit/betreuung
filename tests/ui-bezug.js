@@ -28,9 +28,11 @@
   await l.type('#bz-name', 'Otto Klee');
   await l.type('#bz-beziehung', 'Opa');
   await l.type('#bz-telefon', '0000 909090');
-  t.ok('Vorgabe: darf abholen; in der App Kalender, Aushänge, Gesundheit — nicht melden, Nachrichten, Tagesnotiz',
-    await l.$eval('#bz-abholen', e => e.checked) && JSON.stringify(await l.$$eval('.bz-recht', hs => hs.filter(h => h.checked).map(h => h.value).sort())) === JSON.stringify(['aushang', 'gesundheit', 'kalender']),
+  t.ok('Vorgabe: darf abholen; in der App Kalender und Aushänge — nicht melden, Nachrichten, Tagesnotiz',
+    await l.$eval('#bz-abholen', e => e.checked) && JSON.stringify(await l.$$eval('.bz-recht', hs => hs.filter(h => h.checked).map(h => h.value).sort())) === JSON.stringify(['aushang', 'kalender']),
     await l.$$eval('.bz-recht', hs => hs.map(h => [h.value, h.checked])));
+  t.ok('„sieht Allergien" kann die Leitung nicht anhaken — der Dialog sagt, dass das die Eltern entscheiden',
+    !(await l.$('.bz-recht[value="gesundheit"]')) && /Allergien, Hinweise und Kinderarzt: Das entscheiden die Eltern selbst/.test((await t.text(l, '#bz-gesundheit-stand')).replace(/\s+/g, ' ')), await t.text(l, '#bz-gesundheit-stand'));
   await t.klick(l, 'Anlegen');
   await t.dialogZu(l); await t.geladen(l);
   text = await t.text(l, `[data-familie="${klee.id}"]`);
@@ -69,6 +71,7 @@
   await t.gehe(o, 'kinder');
   text = await t.text(o);
   t.ok('Steckbrief: Noah, lesend — kein „Ändern"', /Noah/.test(text) && !(await o.$('#kind-gesundheit')) && !(await o.$('#kind-kontakte')), text.slice(0, 300));
+  t.ok('… statt Allergien und Hinweisen steht dort, dass die Eltern sie freigeben können', !!(await o.$('#kind-gesundheit-gesperrt')) && /Die Eltern können sie für dich freigeben/.test(text) && !/Kinderarzt/.test(text), text.slice(0, 600));
   await t.gehe(o, 'konto');
   text = await t.text(o);
   t.ok('„Mein Konto" sagt, wozu er gehört und was er dort darf', /Bezugsperson bei.*Familie Klee.*Noah/.test(text) && /Dort darfst du/.test(text), text.slice(0, 600));
@@ -255,6 +258,51 @@
   await t.dialogZu(l);
   t.ok('der Opa (Zugang gelöst) fliegt aus der offenen App: Anmeldeseite', await kommt(o, () => !!document.getElementById('login-form')), (await o.evaluate(() => document.body.innerText)).slice(0, 200));
   t.erwartet(/401|ruht/);
+  t.fehlerfrei();
+
+  // ── Allergien und Hinweise: geben die Eltern frei, je Bezugsperson ──────────────────────────
+  // In den Beispieldaten haben die Eltern für die Oma freigegeben, für die Freundin nicht (Vorgabe).
+  t.abschnitt('Allergien und Hinweise: Die Eltern geben frei — je Bezugsperson');
+  const emma = kinder.find(k => k.vorname === 'Emma');
+  const glatt = async (seite) => (await t.text(seite)).replace(/\s+/g, ' ');
+  const eintraege = async () => (await t.api(l, 'GET', `/api/familien/${sommer.id}/bezugspersonen`)).body.bezugspersonen;
+  const helgaE = (await eintraege()).find(x => x.name === 'Helga Sommer'), wilmaE = (await eintraege()).find(x => x.name === 'Wilma Winter');
+  await t.gehe(h, `kinder/${emma.id}`);
+  text = await glatt(h);
+  t.ok('die Oma (freigegeben) sieht Emmas Allergie und den Kinderarzt — lesend', /Erdnüsse/.test(text) && /Kinderarzt Dr\. Beispiel/.test(text) && !(await h.$('#kind-gesundheit')) && !(await h.$('.gesundheit-frei')), text.slice(0, 500));
+  await t.gehe(w, `kinder/${emma.id}`);
+  text = await glatt(w);
+  t.ok('Wilma (nicht freigegeben) sieht weder Allergie noch Kinderarzt — nur, dass die Eltern freigeben können',
+    /Emma/.test(text) && !/Erdnüsse|Dr\. Beispiel/.test(text) && !!(await w.$('#kind-gesundheit-gesperrt')) && /Die Eltern können sie für dich freigeben/.test(text), text.slice(0, 500));
+  await t.gehe(ma, `kinder/${emma.id}`);
+  const haken = () => ma.$$eval('.gesundheit-frei', hs => hs.map(x => [x.closest('label').innerText.trim(), x.checked]));
+  t.ok('die Mutter sieht in der Karte „Gesundheit und Hinweise", wer es außer ihr und der Betreuung sieht: die Oma ja, Wilma nein',
+    JSON.stringify(await haken()) === JSON.stringify([['Helga Sommer (Oma)', true], ['Wilma Winter (Freundin der Familie)', false]]) && /Wer das außer euch und der Betreuung sieht/.test(await glatt(ma)), await haken());
+  await ma.click(`.gesundheit-frei[data-bezug="${wilmaE.id}"]`);
+  t.ok('ein Haken bei Wilma — bei der Mutter steht die Bestätigung', await steht(ma, 'body', 'Wilma Winter sieht jetzt Allergien und Hinweise'), await t.meldung(ma));
+  t.ok('Wilma sieht Allergie und Kinderarzt sofort — ohne neu zu laden', await steht(w, '.main', 'Erdnüsse') && await steht(w, '.main', 'Kinderarzt Dr\\. Beispiel') && !(await w.$('#kind-gesundheit-gesperrt')), (await glatt(w)).slice(0, 500));
+  t.ok('beim Server: jetzt beide freigegeben', JSON.stringify((await eintraege()).map(x => [x.name, x.gesundheit])) === JSON.stringify([['Helga Sommer', true], ['Wilma Winter', true]]), (await eintraege()).map(x => [x.name, x.gesundheit]));
+  await t.gehe(l, `kinder/${emma.id}`);
+  text = await glatt(l);
+  t.ok('die Leitung liest im Steckbrief, für wen die Eltern freigegeben haben — Haken zum Ändern hat sie nicht',
+    /Sehen außerdem Helga Sommer \(Oma\), Wilma Winter \(Freundin der Familie\) \(von den Eltern freigegeben\)/.test(text) && !(await l.$('.gesundheit-frei')), text.slice(0, 900));
+  await t.gehe(l, 'familien');
+  await t.klick(l, 'Helga Sommer', `[data-familie="${sommer.id}"]`);
+  await t.dialogAuf(l);
+  await t.klick(l, 'Angaben und Rechte ändern');
+  d = (await t.dialogAuf(l)).replace(/\s+/g, ' ');
+  t.ok('im Dialog der Leitung: kein Haken „Allergien", nur der Stand „von den Eltern freigegeben"',
+    !(await l.$('.bz-recht[value="gesundheit"]')) && /Allergien, Hinweise und Kinderarzt: von den Eltern freigegeben\./.test(d) && /Die Betreuung kann es nicht für sie anhaken/.test(d), d);
+  await t.klick(l, 'Speichern');   // unverändert speichern darf die Freigabe nicht anfassen
+  await t.dialogZu(l);
+  t.ok('speichert die Leitung den Dialog, bleibt die Freigabe der Eltern stehen', (await eintraege()).find(x => x.id === helgaE.id).gesundheit === true);
+  await t.sleep(500); await t.geladen(ma);
+  await ma.click(`.gesundheit-frei[data-bezug="${helgaE.id}"]`);
+  t.ok('die Mutter nimmt den Haken bei der Oma weg — Bestätigung', await steht(ma, 'body', 'Helga Sommer sieht Allergien und Hinweise nicht mehr'), await t.meldung(ma));
+  t.ok('bei der Oma verschwinden Allergie und Kinderarzt aus dem offenen Steckbrief',
+    await kommt(h, () => !/Erdnüsse|Dr\. Beispiel/.test(document.querySelector('.main').innerText) && !!document.getElementById('kind-gesundheit-gesperrt')), (await glatt(h)).slice(0, 500));
+  t.ok('Wilma sieht sie weiterhin', /Erdnüsse/.test(await glatt(w)));
+  t.ok('beim Server: Wilma freigegeben, die Oma nicht mehr', JSON.stringify((await eintraege()).map(x => [x.name, x.gesundheit])) === JSON.stringify([['Helga Sommer', false], ['Wilma Winter', true]]), (await eintraege()).map(x => [x.name, x.gesundheit]));
   t.fehlerfrei();
 
   // ── 5. Zugänge ohne Familie ─────────────────────────────────────────────────────────────────

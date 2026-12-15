@@ -139,12 +139,12 @@ router.get('/meine-daten', authenticate, (req, res) => {
       vorrat: alle('SELECT text, status, created_at, gebracht_am, erledigt_am FROM vorrat WHERE kind_id = ? ORDER BY created_at', k.id),
     }));
     if (fid) {
-      aus.bezugspersonen_der_familie = alle('SELECT name, beziehung, telefon, abholen, notfall, notiz FROM bezugspersonen WHERE familie_id = ? ORDER BY id', fid);
+      aus.bezugspersonen_der_familie = alle('SELECT name, beziehung, telefon, abholen, notfall, gesundheit AS sieht_allergien_und_hinweise, notiz FROM bezugspersonen WHERE familie_id = ? ORDER BY id', fid);
       aus.nachrichten = alle('SELECT von_name, vom_team, text, created_at FROM nachrichten WHERE familie_id = ? AND deleted_at IS NULL ORDER BY id', fid);
       aus.zusagen = alle('SELECT t.titel, t.datum, z.antwort, z.personen, z.kommentar FROM termin_zusagen z JOIN termine t ON t.id = z.termin_id WHERE z.familie_id = ?', fid);
       aus.mitbring_eintraege = alle('SELECT t.titel, t.datum, x.text FROM termin_beitraege x JOIN termine t ON t.id = x.termin_id WHERE x.familie_id = ?', fid);
     }
-    aus.als_bezugsperson = alle(`SELECT f.name AS familie, b.name, b.beziehung, b.telefon, b.notiz, b.abholen, b.notfall, b.r_kalender, b.r_aushang, b.r_gesundheit, b.r_melden, b.r_nachrichten, b.r_tagesnotiz
+    aus.als_bezugsperson = alle(`SELECT f.name AS familie, b.name, b.beziehung, b.telefon, b.notiz, b.abholen, b.notfall, b.gesundheit AS sieht_allergien_und_hinweise, b.r_kalender, b.r_aushang, b.r_melden, b.r_nachrichten, b.r_tagesnotiz
       FROM bezugspersonen b JOIN familien f ON f.id = b.familie_id WHERE b.user_id = ?`, uid);
     aus.eigene_nachrichten = alle('SELECT text, created_at FROM nachrichten WHERE von_user = ? AND deleted_at IS NULL ORDER BY id', uid);
     aus.uebernommene_abholungen = alle('SELECT datum, wer, uhrzeit, uebernommen_am FROM abholungen WHERE uebernommen_von = ? ORDER BY datum', uid);

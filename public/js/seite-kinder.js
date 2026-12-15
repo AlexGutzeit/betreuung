@@ -125,7 +125,7 @@ async function bezugspersonenFormular(kind) {
     breite: 660,
     inhalt: `<p class="push-hint">Großeltern, Onkel und Tanten, Nachbarn, Freunde der Familie: wer ${esc(kind.vorname)} abholen darf und wen die Betreuung im Notfall anruft.
         Die Eltern selbst müssen hier nicht stehen. Die Liste gilt für alle Kinder der Familie.
-        ${darfKinder() ? 'Einen <strong>Zugang zur App</strong> und was die Person darin sieht, vergibst du unter „Familien".' : 'Soll jemand einen <strong>eigenen Zugang zur App</strong> bekommen (und selbst sehen, wann er abholen soll), sprich bitte die Betreuung an.'}</p>
+        ${darfKinder() ? 'Einen <strong>Zugang zur App</strong> und was die Person darin sieht, vergibst du unter „Familien".' : 'Soll jemand einen <strong>eigenen Zugang zur App</strong> bekommen (und selbst sehen, wann er abholen soll), sprich bitte die Betreuung an. Ob jemand mit Zugang auch Allergien und Hinweise sieht, legt ihr im Steckbrief unter „Gesundheit und Hinweise" fest.'}</p>
       <div id="kk-liste"></div>
       <button type="button" class="btn btn-sm btn-outline" id="kk-neu">+ Person hinzufügen</button>`,
     nachAufbau: (box) => {
@@ -203,7 +203,8 @@ async function renderKind(id) {
 
 // Der Steckbrief. Wer ihn ansieht, bestimmt, was dasteht (k.art, k.rechte — vom Server):
 //   Team und Eltern der Familie   alles
-//   Bezugsperson                  wann das Kind gebucht ist und wer abholen darf; Gesundheit nur mit Haken
+//   Bezugsperson                  wann das Kind gebucht ist und wer abholen darf; Allergien, Hinweise und Kinderarzt
+//                                 nur, wenn die ELTERN es für sie freigegeben haben (Haken in der Karte „Gesundheit")
 function kindZeichnen(main, k) {
   const team = istTeam(), pflegen = darfKinder(), eltern = k.art === 'eltern', bezug = k.art === 'bezug';
   const r = k.rechte || {};
@@ -213,6 +214,10 @@ function kindZeichnen(main, k) {
   const betreuung = [k.betreuung_von ? 'seit ' + datum(k.betreuung_von) : '', k.betreuung_bis ? 'bis ' + datum(k.betreuung_bis) : ''].filter(Boolean).join(' ');
   const personen = k.bezugspersonen || [];
   const abholer = personen.filter(x => x.abholen), notfall = personen.filter(x => x.notfall), sonst = personen.filter(x => !x.abholen && !x.notfall);
+  // Allergien, Hinweise, Kinderarzt: Welche Bezugsperson mit Zugang sie sieht, geben die Eltern frei — je Person, Vorgabe nein
+  const mitZugang = personen.filter(x => x.konto_id);
+  const wer = (x) => `${esc(x.name)}${x.beziehung ? ` (${esc(x.beziehung)})` : ''}`;
+  const sehenAuch = mitZugang.filter(x => x.gesundheit).map(wer).join(', ');
   // Die Nummer, die die Person selbst in ihr Profil geschrieben hat, geht vor — sie ist die aktuellere
   const nummer = (x) => x.telefon_profil || x.telefon || '';
   const person = (x) => `<li><strong>${esc(x.name)}</strong>${x.beziehung ? ` (${esc(x.beziehung)})` : ''}${nummer(x) ? ` · <a href="tel:${esc(nummer(x).replace(/[^+0-9]/g, ''))}">${esc(nummer(x))}</a>` : ''}${x.konto_id && !bezug ? ' <span class="marke marke--info" title="Hat einen eigenen Zugang zur App">mit Zugang</span>' : ''}</li>`;
@@ -251,7 +256,17 @@ function kindZeichnen(main, k) {
       ${k.allergien ? '' : feldZeile('Allergien', '', 'keine angegeben')}
       ${feldZeile('Hinweise', textHtml(k.hinweise), 'keine')}
       ${feldZeile('Kinderarzt', esc(k.arzt), 'nicht angegeben')}
-    </div>` : ''}
+      ${team && mitZugang.length ? feldZeile('Sehen außerdem', sehenAuch ? `${sehenAuch} <span class="push-hint">(von den Eltern freigegeben)</span>` : '', 'von den Bezugspersonen niemand — freigeben können das nur die Eltern') : ''}
+      ${eltern ? `<div class="steck-freigabe" id="kind-gesundheit-freigabe">
+        <span class="form-label">Wer das außer euch und der Betreuung sieht</span>
+        ${mitZugang.length ? `${mitZugang.map(x => `<label class="wahl wahl--zeile"><input type="checkbox" class="gesundheit-frei" data-bezug="${x.id}"${x.gesundheit ? ' checked' : ''}> ${wer(x)}</label>`).join('')}
+        <span class="push-hint">Das entscheidet ihr — für jede eurer Bezugspersonen mit Zugang zur App einzeln, jederzeit änderbar. Ohne Haken sieht die Person weder Allergien noch Hinweise noch den Kinderarzt. Der Haken gilt für alle Kinder eurer Familie.</span>`
+          : '<span class="push-hint">Niemand sonst. Bekommt eine eurer Bezugspersonen einen Zugang zur App, entscheidet ihr hier, ob sie Allergien und Hinweise sieht.</span>'}
+      </div>` : ''}
+    </div>` : `<div class="card" id="kind-gesundheit-gesperrt">
+      <div class="karten-kopf"><h3>Gesundheit und Hinweise</h3></div>
+      <p class="push-hint">Allergien und Hinweise sehen die Eltern und die Betreuung. Die Eltern können sie für dich freigeben — sprich sie an, wenn du sie brauchst.</p>
+    </div>`}
     <div class="card">
       <div class="karten-kopf"><h3>Abholen und Notfall</h3>${(pflegen || eltern) ? '<button class="btn btn-sm btn-outline" id="kind-kontakte">Ändern</button>' : ''}</div>
       <div class="steck-zeile"><span class="steck-name">Eltern</span><span class="steck-wert">${k.eltern.map(e => esc(e.name)).join(', ') || '<span class="steck-wert--leer">noch kein Elternkonto</span>'}</span></div>
@@ -282,6 +297,16 @@ function kindZeichnen(main, k) {
       neu(r.kind);
     } catch (err) { e.target.checked = !an; e.target.disabled = false; toast(err.message, 'error'); }
   });
+  // Freigabe der Eltern: Diese Bezugsperson sieht Allergien, Hinweise und Kinderarzt — wirkt sofort, wie der Geburtstags-Haken
+  main.querySelectorAll('.gesundheit-frei').forEach(h => h.addEventListener('change', async () => {
+    const an = h.checked, x = personen.find(y => y.id === Number(h.dataset.bezug)) || { name: 'Die Person' };
+    h.disabled = true;
+    try {
+      await api('PUT', `/api/familien/bezugspersonen/${h.dataset.bezug}`, { gesundheit: an });
+      toast(an ? `Freigegeben — ${x.name} sieht jetzt Allergien und Hinweise.` : `Zurückgenommen — ${x.name} sieht Allergien und Hinweise nicht mehr.`, 'success', 5000);
+      neu((await api('GET', `/api/kinder/${k.id}`)).kind);
+    } catch (err) { h.checked = !an; h.disabled = false; toast(err.message, 'error'); }
+  }));
   document.getElementById('kind-kontakte')?.addEventListener('click', async () => neu(await bezugspersonenFormular(k)));
   document.getElementById('kind-nachweis')?.addEventListener('click', () => { S._nachweisKind = k.id; });
   if (zielNehmen('kind')) hervorheben(main.querySelector('.steck-kopf'));

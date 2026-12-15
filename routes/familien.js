@@ -46,7 +46,7 @@ function bezugAusgeben(z, stufe, team) {
   // `telefon` hat die Familie (oder das Team) eingetragen. `telefon_profil` ist die Nummer, die die Person SELBST in ihr
   // Profil geschrieben hat („Mein Konto") — die gilt, wenn es sie gibt. Wer sie sieht, regelt wie in der Kontaktliste
   // die Person selbst: das Team immer, die Eltern nur mit ihrem Haken.
-  return { ...aus, telefon: z.telefon || '', notiz: z.notiz || '', notfall: !!z.notfall,
+  return { ...aus, telefon: z.telefon || '', notiz: z.notiz || '', notfall: !!z.notfall, gesundheit: !!z.gesundheit,
     telefon_profil: (z.profil_telefon && (team || z.profil_telefon_zeigen)) ? z.profil_telefon : null,
     konto: z.user_id ? { id: z.user_id, username: z.konto_username, name: z.konto_name, active: z.konto_active === null ? 1 : z.konto_active, passwort_selbst: z.konto_passwort_selbst } : null,
     rechte: Object.fromEntries(rechte.BEZUG_RECHTE.map(([recht, spalte]) => [recht, !!z[spalte]])) };
@@ -127,8 +127,8 @@ const lesListe = (text) => { try { const l = JSON.parse(text || '[]'); return Ar
  * Ein Kind mit Steckbrief. `user` bestimmt, was dabei ist:
  *   Team und Eltern der Familie   alles
  *   Bezugsperson                  Name und gebuchte Zeiten immer (dafür ist sie verbunden); Allergien, Hinweise,
- *                                 Kinderarzt nur mit dem Haken „Gesundheit"; Einwilligungen nie; von den anderen
- *                                 Bezugspersonen nur, wer es ist.
+ *                                 Kinderarzt nur, wenn die ELTERN es für sie freigegeben haben; Einwilligungen nie;
+ *                                 von den anderen Bezugspersonen nur, wer es ist.
  * Ohne `user` (interne Aufrufe) wie für das Team.
  */
 function kindAusgeben(db, k, mitKontakten, user) {
@@ -305,9 +305,12 @@ kinder.delete('/:id', authenticate, pflegen, (req, res) => {
 // Wer darf was:
 //   Eltern der Familie   die Liste führen: Name, Beziehung, Telefon, Notiz, „darf abholen", „Notfallkontakt" —
 //                        es ist IHRE Auskunft, wem die Betreuung das Kind mitgeben darf. Das Team erfährt jede Änderung.
-//   Team mit „Kinder"    dasselbe, dazu: einen Zugang verbinden oder lösen und die Rechte der Verbindung setzen.
+//                        Dazu — und NUR sie — „sieht Allergien und Hinweise": Was über ihr Kind Auskunft gibt, geben
+//                        die Eltern frei, nicht das Team (rechte.BEZUG_FREIGABEN).
+//   Team mit „Kinder"    Name bis „Notfallkontakt" ebenso, dazu: einen Zugang verbinden oder lösen und die Rechte
+//                        der Verbindung setzen (Kalender, Aushänge, melden, Nachrichten, Tagesnotiz).
 // Den Zugang selbst (Benutzername, Passwort) legt routes/users.js an — hier wird nur verbunden.
-const RECHT_SPALTEN = rechte.BEZUG_RECHTE.filter(([recht]) => recht !== 'abholen');
+const RECHT_SPALTEN = rechte.BEZUG_RECHTE.filter(([recht]) => recht !== 'abholen' && !rechte.BEZUG_FREIGABEN.includes(recht));
 
 /** Die Familie, sofern dieses Konto ihre Bezugspersonen führen darf. Antwortet sonst selbst. */
 function familieFuerBezug(db, req, res, familieId) {
@@ -317,7 +320,7 @@ function familieFuerBezug(db, req, res, familieId) {
   return f;
 }
 
-/** Eingabe prüfen. `alt` = bestehende Zeile beim Ändern (fehlendes Feld = unverändert). Rechte und Zugang nur vom Team. */
+/** Eingabe prüfen. `alt` = bestehende Zeile beim Ändern (fehlendes Feld = unverändert). Rechte und Zugang nur vom Team, die Freigabe „Gesundheit" nur von den Eltern. */
 function bezugFelder(db, req, alt, familieId) {
   const e = req.body || {};
   const team = rechte.darfKinder(req.user);
@@ -330,8 +333,11 @@ function bezugFelder(db, req, alt, familieId) {
   }
   f.abholen = e.abholen !== undefined ? (e.abholen ? 1 : 0) : (alt ? alt.abholen : 1);
   f.notfall = e.notfall !== undefined ? (e.notfall ? 1 : 0) : (alt ? alt.notfall : 0);
-  // Vorgaben der Rechte: wie im Schema (Kalender, Aushänge, Gesundheit an — der Rest aus)
-  const vorgabe = { r_kalender: 1, r_aushang: 1, r_gesundheit: 1, r_melden: 0, r_nachrichten: 0, r_tagesnotiz: 0 };
+  // Allergien, Hinweise, Kinderarzt sehen: gibt nur ein Elternteil DIESER Familie frei — was das Team schickt, zählt nicht.
+  const eltern = rechte.istElternIn(db, req.user, familieId);
+  f.gesundheit = (eltern && e.gesundheit !== undefined) ? (e.gesundheit ? 1 : 0) : (alt && alt.gesundheit ? 1 : 0);
+  // Vorgaben der Rechte: wie im Schema (Kalender und Aushänge an — der Rest aus)
+  const vorgabe = { r_kalender: 1, r_aushang: 1, r_melden: 0, r_nachrichten: 0, r_tagesnotiz: 0 };
   for (const [recht, spalte] of RECHT_SPALTEN) {
     const gesendet = (e.rechte || {})[recht];
     f[spalte] = (team && gesendet !== undefined) ? (gesendet ? 1 : 0) : (alt ? alt[spalte] : vorgabe[spalte]);
@@ -354,7 +360,7 @@ function bezugFelder(db, req, alt, familieId) {
   return f;
 }
 
-const BEZUG_SPALTEN = ['user_id', 'name', 'beziehung', 'telefon', 'notiz', 'abholen', 'notfall', ...RECHT_SPALTEN.map(([, spalte]) => spalte)];
+const BEZUG_SPALTEN = ['user_id', 'name', 'beziehung', 'telefon', 'notiz', 'abholen', 'notfall', 'gesundheit', ...RECHT_SPALTEN.map(([, spalte]) => spalte)];
 const bezugZeile = (db, id) => db.prepare(`${BEZUG_MIT_KONTO} WHERE b.id = ?`).get(Number(id));
 
 /** Was sich geändert hat — in Worten fürs Protokoll, ohne Telefonnummer und Notiz. */
@@ -366,6 +372,7 @@ function bezugAenderungen(alt, neu) {
   if ((alt.notiz || '') !== neu.notiz) teile.push('Notiz');
   if (!!alt.abholen !== !!neu.abholen) teile.push(neu.abholen ? 'darf jetzt abholen' : 'darf nicht mehr abholen');
   if (!!alt.notfall !== !!neu.notfall) teile.push(neu.notfall ? 'Notfallkontakt' : 'kein Notfallkontakt mehr');
+  if (!!alt.gesundheit !== !!neu.gesundheit) teile.push(neu.gesundheit ? 'sieht jetzt Allergien und Hinweise' : 'sieht Allergien und Hinweise nicht mehr');
   if ((alt.user_id || null) !== (neu.user_id || null)) teile.push(neu.user_id ? 'Zugang verbunden' : 'Zugang gelöst');
   const rechteNeu = RECHT_SPALTEN.filter(([, spalte]) => !!alt[spalte] !== !!neu[spalte]).map(([recht, spalte]) => (neu[spalte] ? '+' : '−') + recht);
   if (rechteNeu.length) teile.push('Rechte ' + rechteNeu.join(' '));
@@ -395,7 +402,7 @@ familien.post('/:id/bezugspersonen', authenticate, (req, res) => {
   const id = db.prepare(`INSERT INTO bezugspersonen (familie_id, ${BEZUG_SPALTEN.join(', ')}, created_by) VALUES (?, ${BEZUG_SPALTEN.map(() => '?').join(', ')}, ?)`)
     .run(f.id, ...BEZUG_SPALTEN.map(k => neu[k]), req.user.id).lastInsertRowid;
   // Im Protokoll: wer, was er ist und ob er abholen darf — keine Telefonnummer
-  audit(req, 'bezugsperson_neu', `${f.name}: ${neu.name}${neu.beziehung ? ' (' + neu.beziehung + ')' : ''} · ${neu.abholen ? 'darf abholen' : 'darf nicht abholen'}${neu.user_id ? ' · mit Zugang' : ''}`);
+  audit(req, 'bezugsperson_neu', `${f.name}: ${neu.name}${neu.beziehung ? ' (' + neu.beziehung + ')' : ''} · ${neu.abholen ? 'darf abholen' : 'darf nicht abholen'}${neu.gesundheit ? ' · sieht Allergien und Hinweise' : ''}${neu.user_id ? ' · mit Zugang' : ''}`);
   broadcast('familien', req.headers['x-tab-id']);
   res.status(201).json({ bezugsperson: bezugAusgeben(bezugZeile(db, id), 'voll', rechte.istTeam(req.user)) });
   bezugMelden(db, req, f, `neu: ${neu.name}${neu.beziehung ? ' (' + neu.beziehung + ')' : ''}${neu.abholen ? ' — darf abholen' : ''}`);

@@ -151,6 +151,7 @@ function setDb(newDb) {
 //   * Neue Tabelle  → unten als CREATE TABLE IF NOT EXISTS ergänzen.
 //   * Neue Spalte   → in die CREATE-Anweisung UND als `spalteSichern(...)` am Ende von schemaSichern().
 //                     Sonst fehlt sie in jeder Datenbank, die es schon gibt, und in jeder älteren Sicherung.
+//   * Spalte entfällt → aus der CREATE-Anweisung streichen UND als `spalteEntfernen(...)` ans Ende von schemaSichern().
 //   * Neuer Verweis → in reste.js einordnen (tests/reste.js prüft das).
 // schemaSichern() ist idempotent und läuft an ZWEI Stellen: beim Start und beim Zurückspielen einer
 // Sicherung (datenbankVorbereiten) — eine ältere Sicherung wird dabei auf den heutigen Stand gehoben.
@@ -164,6 +165,11 @@ const ROLLEN = ['admin', 'leitung', 'betreuer', 'eltern'];
 function spalteSichern(targetDb, tabelle, spalte, ddl) {
   const da = targetDb.prepare(`PRAGMA table_info(${tabelle})`).all().some(c => c.name === spalte);
   if (!da) targetDb.exec(`ALTER TABLE ${tabelle} ADD COLUMN ${spalte} ${ddl}`);
+}
+
+function spalteEntfernen(targetDb, tabelle, spalte) {
+  const da = targetDb.prepare(`PRAGMA table_info(${tabelle})`).all().some(c => c.name === spalte);
+  if (da) targetDb.exec(`ALTER TABLE ${tabelle} DROP COLUMN ${spalte}`);
 }
 
 function schemaSichern(targetDb) {
@@ -478,8 +484,10 @@ function schemaSichern(targetDb) {
     --   user_id NULL  = nur ein Eintrag (Name, Telefon, „darf abholen");
     --   user_id gesetzt = dieses Konto ist mit der Familie verbunden und darf dort, was angehakt ist.
     -- Ein Konto kann so zu MEHREREN Familien gehören (Eltern in der einen — users.familie_id —, Bezugsperson
-    -- in anderen). Eltern dürfen in ihrer Familie alles; für Bezugspersonen gelten die Haken r_*.
-    -- Die Regeln dazu stehen in rechte.js (verbindungen, BEZUG_RECHTE).
+    -- in anderen). Eltern dürfen in ihrer Familie alles; für Bezugspersonen gelten die Haken r_* (vergibt das Team).
+    -- „gesundheit" — sieht Allergien, Hinweise, Kinderarzt — ist KEIN Recht vom Team, sondern eine Freigabe der
+    -- Eltern (wie „abholen" und „notfall" ihre Auskunft); Vorgabe nein.
+    -- Die Regeln dazu stehen in rechte.js (verbindungen, BEZUG_RECHTE, BEZUG_FREIGABEN).
     CREATE TABLE IF NOT EXISTS bezugspersonen (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       familie_id INTEGER NOT NULL,
@@ -490,9 +498,9 @@ function schemaSichern(targetDb) {
       notiz TEXT DEFAULT '',
       abholen INTEGER DEFAULT 1,
       notfall INTEGER DEFAULT 0,
+      gesundheit INTEGER DEFAULT 0,
       r_kalender INTEGER DEFAULT 1,
       r_aushang INTEGER DEFAULT 1,
-      r_gesundheit INTEGER DEFAULT 1,
       r_melden INTEGER DEFAULT 0,
       r_nachrichten INTEGER DEFAULT 0,
       r_tagesnotiz INTEGER DEFAULT 0,
@@ -729,6 +737,11 @@ function schemaSichern(targetDb) {
   spalteSichern(targetDb, 'kinder', 'geburtstag_zeigen', 'INTEGER DEFAULT 0');
   spalteSichern(targetDb, 'kontakt_profil', 'geburtstag', 'TEXT');
   spalteSichern(targetDb, 'kontakt_profil', 'geburtstag_zeigen', 'INTEGER DEFAULT 0');
+  // Allergien und Hinweise sehen: seit 15.12.2026 eine Freigabe der ELTERN (bezugspersonen.gesundheit, Vorgabe nein).
+  // Kurz davor war es ein Recht, das das Team vergab (r_gesundheit, Vorgabe ja). Ein solcher Haken ist keine Freigabe
+  // der Eltern und wird deshalb NICHT übernommen: Die alte Spalte geht, die neue beginnt bei allen mit „nein".
+  spalteSichern(targetDb, 'bezugspersonen', 'gesundheit', 'INTEGER DEFAULT 0');
+  spalteEntfernen(targetDb, 'bezugspersonen', 'r_gesundheit');
   kontakteUmziehen(targetDb);
 }
 

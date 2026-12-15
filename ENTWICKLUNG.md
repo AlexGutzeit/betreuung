@@ -49,8 +49,9 @@ tests/               je Datei ein eigenständiges Prüfprogramm
 - `familien` → `kinder`; `users.familie_id` nennt die Familie, in der ein Konto **Eltern** ist (höchstens eine).
 - `bezugspersonen`: Menschen rund um eine Familie (n:m zwischen Familie und Person). `user_id` ist freiwillig —
   ohne ist es nur ein Eintrag („darf abholen", „im Notfall anrufen"), mit ist es eine **Verbindung** dieses
-  Kontos zu dieser Familie, mit eigenen Haken (`abholen`, `r_kalender`, `r_aushang`, `r_gesundheit`, `r_melden`,
-  `r_nachrichten`, `r_tagesnotiz`). Bis Dezember 2026 standen Kontakte je Kind (`kind_kontakte`);
+  Kontos zu dieser Familie, mit eigenen Haken (`abholen`, `r_kalender`, `r_aushang`, `r_melden`,
+  `r_nachrichten`, `r_tagesnotiz` — vergibt das Team) und der Freigabe `gesundheit` (geben nur die Eltern,
+  siehe „Freigaben"). Bis Dezember 2026 standen Kontakte je Kind (`kind_kontakte`);
   `kontakteUmziehen()` zieht einen älteren Stand beim Start um.
 - Je Kind und Tag: `anwesenheit` (gebracht/abgeholt), `tagesnotizen`, `abholungen` — EINE Zeile je Kind und Tag:
   entweder steht fest, wer kommt (`status = 'fest'`), oder es läuft eine Anfrage (`'offen'`).
@@ -110,6 +111,14 @@ stellvertretend, auch nicht die Leitung.
   neues Kind beginnt ohne Freigabe.
 - **Geburtstag eines Erwachsenen** (`kontakt_profil.geburtstag` als `MM-TT`, bewusst ohne Jahr, dazu
   `geburtstag_zeigen`): steht für niemanden im Kalender, auch nicht fürs Team, solange der Haken fehlt.
+- **Allergien, Hinweise, Kinderarzt** (`bezugspersonen.gesundheit`): Team und Eltern sehen sie immer — das Team
+  braucht sie zur Arbeit. Eine Bezugsperson mit Zugang sieht sie nur, wenn die Eltern es **für diese Person**
+  freigegeben haben (Karte „Gesundheit und Hinweise" im Steckbrief; gilt für alle Kinder der Familie). Der Haken
+  steht in `rechte.BEZUG_RECHTE` neben den Rechten des Teams, damit `verbindungen()` ihn wie die anderen
+  ausliefert — setzen können ihn aber nur Eltern dieser Familie (`rechte.BEZUG_FREIGABEN`, `bezugFelder` in
+  `routes/familien.js`); was das Team dazu schickt, wird überlesen. Am 15.12.2026 war das für wenige Stunden ein
+  Recht vom Team mit Vorgabe „ja" (`r_gesundheit`): Diese Spalte wird beim Start entfernt und **nicht**
+  übernommen — ein Haken des Teams ist keine Freigabe der Eltern.
 - **Kontaktdaten** (`kontakt_profil`): Telefon und E-Mail sieht die Betreuung, andere nur mit Haken. Eltern stehen
   mit Familie und den Vornamen ihrer Kinder in der Kontaktliste — eine Bezugsperson gibt nur *sich* frei, also
   ohne Familie und Kinder. Ihre selbst eingetragene Nummer erscheint in der Liste der Bezugspersonen als

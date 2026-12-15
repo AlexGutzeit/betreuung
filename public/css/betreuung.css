@@ -402,5 +402,10 @@ button.kal-zeile:hover { background: var(--primary-light); }
 .steck-geburtstag input { margin-top: .25rem; }
 .steck-geburtstag-hinweis { display: block; margin-top: .2rem; }
 
+/* Steckbrief: Wer Allergien und Hinweise außerdem sieht (Freigabe der Eltern je Bezugsperson) */
+.steck-freigabe { margin-top: .8rem; padding-top: .7rem; border-top: 1px solid var(--border); }
+.steck-freigabe .wahl { margin-bottom: .25rem; }
+.steck-freigabe .push-hint { display: block; margin-top: .35rem; }
+
 #geburtstag-form .kk-knoepfe { margin-top: .9rem; }
 .steck-geburtstag .wahl { margin-bottom: 0; }

@@ -5,9 +5,10 @@
 // Wer was darf, entscheidet der Server (routes/familien.js, routes/users.js); hier wird nur ein- und ausgeblendet.
 
 // Was eine Bezugsperson MIT Zugang in der Familie darf — dieselbe Liste wie rechte.js (BEZUG_RECHTE), ohne „abholen"
-// (das ist ein Haken an der Person, auch ohne Zugang).
+// (das ist ein Haken an der Person, auch ohne Zugang) und ohne „sieht Allergien und Hinweise": Das vergibt nicht das
+// Team, das geben die Eltern in ihrem Steckbrief frei (rechte.js, BEZUG_FREIGABEN).
 const BEZUG_RECHTE_TEXT = [['kalender', 'sieht den Kalender und was mitzubringen ist'], ['aushang', 'sieht Aushänge und die Dokumente für Eltern'],
-  ['gesundheit', 'sieht Allergien und Hinweise im Steckbrief'], ['melden', 'darf krank und Urlaub melden'],
+  ['melden', 'darf krank und Urlaub melden'],
   ['nachrichten', 'schreibt Nachrichten mit der Betreuung'], ['tagesnotiz', 'sieht Tagesnotizen und den Stundennachweis']];
 
 const KONTO_RECHTE = [['can_bulletin', 'Aushänge verfassen'], ['can_termine', 'Kalender bearbeiten'], ['can_upload', 'Dokumente ablegen'], ['can_kinder', 'Familien und Kinder pflegen']];
@@ -182,7 +183,7 @@ async function familieFormular(alt) {
  * Die Rechte gelten nur, wenn die Person einen Zugang hat — sie lassen sich aber schon vorher festlegen.
  */
 async function bezugFormular(familie, alt) {
-  const b = alt || { abholen: true, rechte: { kalender: true, aushang: true, gesundheit: true } };
+  const b = alt || { abholen: true, rechte: { kalender: true, aushang: true } };
   return !!(await formDialog({
     titel: alt ? `${alt.name} — Bezugsperson` : `Neue Bezugsperson — ${familie.name}`,
     okLabel: alt ? 'Speichern' : 'Anlegen',
@@ -198,7 +199,8 @@ async function bezugFormular(familie, alt) {
       <label class="wahl wahl--zeile"><input type="checkbox" id="bz-notfall"${b.notfall ? ' checked' : ''}> im Notfall anrufen</label>
       <div class="form-group bz-rechte"><span class="form-label">In der App ${b.konto ? `(Zugang „${esc(b.konto.username)}")` : '— gilt, sobald die Person einen Zugang hat'}</span>
         ${BEZUG_RECHTE_TEXT.map(([recht, text]) => `<label class="wahl wahl--zeile"><input type="checkbox" class="bz-recht" value="${recht}"${(b.rechte || {})[recht] ? ' checked' : ''}> ${text}</label>`).join('')}
-        <div class="push-hint">Mit „darf abholen" bekommt die Person die Frage „Wer kann abholen?" und kann übernehmen. Alles Weitere nur mit Haken.</div></div>`,
+        <div class="push-hint">Mit „darf abholen" bekommt die Person die Frage „Wer kann abholen?" und kann übernehmen. Alles Weitere nur mit Haken.</div>
+        <div class="push-hint" id="bz-gesundheit-stand"><strong>Allergien, Hinweise und Kinderarzt:</strong> ${alt ? (b.gesundheit ? 'von den Eltern freigegeben. ' : 'von den Eltern nicht freigegeben. ') : ''}Das entscheiden die Eltern selbst — in ihrem Steckbrief unter „Gesundheit und Hinweise". Die Betreuung kann es nicht für sie anhaken.</div></div>`,
     beiOk: async (box) => {
       if (!feld(box, 'bz-name')) { box.fehler('Bitte gib an, wie die Person heißt.'); return false; }
       const body = { name: feld(box, 'bz-name'), beziehung: feld(box, 'bz-beziehung'), telefon: feld(box, 'bz-telefon'), notiz: feld(box, 'bz-notiz'),

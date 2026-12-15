@@ -1,7 +1,8 @@
 // Umzug eines älteren Stands: Bis Dezember 2026 standen Abholberechtigte und Notfallkontakte JE KIND
 // (Tabelle kind_kontakte). Jetzt gehören sie als Bezugspersonen zur FAMILIE. Dieser Test baut eine Datenbank
 // im alten Zuschnitt, startet die App darauf und prüft, dass nichts verloren geht und nichts doppelt entsteht —
-// auch beim zweiten Start. Dazu: die neuen Spalten der Abholmeldungen und der neue Meldungs-Schalter.
+// auch beim zweiten Start. Dazu: die neuen Spalten der Abholmeldungen und der neue Meldungs-Schalter — und der
+// Zwischenstand vom 15.12.2026, in dem „sieht Allergien" noch ein Recht war, das das Team vergab (r_gesundheit).
 //   node tests/kontakte-umzug.js
 const { spawnSync } = require('child_process');
 const fs = require('fs'); const path = require('path');
@@ -65,15 +66,16 @@ function starte() {
   d = new SQL.Database(fs.readFileSync(DB));
   const tabellen = werte(d, "SELECT name FROM sqlite_master WHERE type = 'table'").map(z => z.name);
   ok('die alte Tabelle ist weg (keine zwei Listen)', !tabellen.includes('kind_kontakte') && tabellen.includes('bezugspersonen'));
-  const bz = werte(d, 'SELECT familie_id, name, beziehung, telefon, notiz, abholen, notfall, user_id, r_kalender, r_aushang, r_gesundheit, r_melden, r_nachrichten, r_tagesnotiz FROM bezugspersonen ORDER BY familie_id, id');
+  const bz = werte(d, 'SELECT familie_id, name, beziehung, telefon, notiz, abholen, notfall, user_id, gesundheit, r_kalender, r_aushang, r_melden, r_nachrichten, r_tagesnotiz FROM bezugspersonen ORDER BY familie_id, id');
   ok('drei Bezugspersonen: Oma und Tante bei Familie Sommer, die andere Oma bei Familie Winter', bz.length === 3 && bz.map(z => `${z.familie_id}:${z.name}`).join(',') === '1:Oma Helga,1:Tante Rita,2:Oma Helga', JSON.stringify(bz.map(z => [z.familie_id, z.name])));
   const oma = bz[0];
   ok('die Oma der Geschwister ist EIN Eintrag — mit allem, was an einem der beiden Kinder stand',
     oma.beziehung === 'Oma' && oma.telefon === '0000 111' && oma.notiz === 'hat einen Kindersitz' && oma.abholen === 1 && oma.notfall === 1, JSON.stringify(oma));
   ok('die Tante darf weiterhin NICHT abholen', bz[1].abholen === 0 && bz[1].notfall === 0, JSON.stringify(bz[1]));
   ok('die Oma der anderen Familie ist ein eigener Eintrag', bz[2].beziehung === 'Großmutter' && bz[2].abholen === 1 && bz[2].telefon === '');
-  ok('niemand hat dadurch einen Zugang oder zusätzliche Rechte bekommen (Vorgabe: Kalender, Aushänge, Gesundheit)',
-    bz.every(z => z.user_id === null && z.r_kalender === 1 && z.r_aushang === 1 && z.r_gesundheit === 1 && z.r_melden === 0 && z.r_nachrichten === 0 && z.r_tagesnotiz === 0), JSON.stringify(bz));
+  ok('niemand hat dadurch einen Zugang oder zusätzliche Rechte bekommen (Vorgabe: Kalender, Aushänge)',
+    bz.every(z => z.user_id === null && z.r_kalender === 1 && z.r_aushang === 1 && z.r_melden === 0 && z.r_nachrichten === 0 && z.r_tagesnotiz === 0), JSON.stringify(bz));
+  ok('… und für niemanden sind Allergien und Hinweise freigegeben — das können nur die Eltern', bz.every(z => z.gesundheit === 0), JSON.stringify(bz.map(z => z.gesundheit)));
   const ab = werte(d, 'SELECT * FROM abholungen');
   ok('die alte Abholmeldung steht noch — als feste Meldung, nicht als offene Anfrage',
     ab.length === 1 && ab[0].wer === 'Oma Helga' && ab[0].uhrzeit === '14:30' && ab[0].status === 'fest' && !ab[0].vom_team && ab[0].uebernommen_von === null && ab[0].erinnert_am === null, JSON.stringify(ab));
@@ -88,6 +90,10 @@ function starte() {
   // In der Zwischenzeit trägt jemand etwas nach und ändert die Einstellung
   d.run("UPDATE bezugspersonen SET abholen = 1 WHERE name = 'Tante Rita'");
   d.run("UPDATE settings SET value = '30' WHERE key = 'abholanfrage_erinnerung_min'");
+  // Der Zwischenstand vom 15.12.2026: „sieht Allergien" als Recht vom Team, Vorgabe JA — die Freigabe der Eltern gab es noch nicht
+  d.run('ALTER TABLE bezugspersonen DROP COLUMN gesundheit');
+  d.run('ALTER TABLE bezugspersonen ADD COLUMN r_gesundheit INTEGER DEFAULT 1');
+  ok('(Probe: im Zwischenstand steht der alte Haken bei allen auf „ja")', werte(d, 'SELECT COUNT(*) AS n FROM bezugspersonen WHERE r_gesundheit = 1')[0].n === 3);
   fs.writeFileSync(DB, Buffer.from(d.export())); d.close();
 
   // ── Zweiter Start ───────────────────────────────────────────────────────────────────────────
@@ -98,6 +104,20 @@ function starte() {
   ok('weiterhin drei Bezugspersonen', werte(d, 'SELECT COUNT(*) AS n FROM bezugspersonen')[0].n === 3);
   ok('was inzwischen geändert wurde, bleibt (Haken der Tante, eingestellte Minuten)',
     werte(d, "SELECT abholen FROM bezugspersonen WHERE name = 'Tante Rita'")[0].abholen === 1 && werte(d, "SELECT value FROM settings WHERE key = 'abholanfrage_erinnerung_min'")[0].value === '30');
+  const bzSpalten = werte(d, 'PRAGMA table_info(bezugspersonen)').map(z => z.name);
+  ok('Allergien sehen: Der alte Haken des Teams ist weg — er war keine Freigabe der Eltern', !bzSpalten.includes('r_gesundheit') && bzSpalten.includes('gesundheit'), bzSpalten.join(','));
+  ok('… und wird nicht übernommen: bei allen „nein", bis die Eltern freigeben', werte(d, 'SELECT COUNT(*) AS n FROM bezugspersonen WHERE gesundheit = 0')[0].n === 3, JSON.stringify(werte(d, 'SELECT name, gesundheit FROM bezugspersonen')));
+  // Jetzt geben die Eltern für die Oma frei
+  d.run("UPDATE bezugspersonen SET gesundheit = 1 WHERE familie_id = 1 AND name = 'Oma Helga'");
+  fs.writeFileSync(DB, Buffer.from(d.export())); d.close();
+
+  // ── Dritter Start ───────────────────────────────────────────────────────────────────────────
+  console.log('\nDritter Start: Was die Eltern freigegeben haben, bleibt');
+  lauf = starte();
+  d = new SQL.Database(fs.readFileSync(DB));
+  ok('startet wieder', lauf.status === 0, (lauf.stderr || '').slice(0, 300));
+  ok('die Freigabe der Eltern steht noch — nur für die Oma der Familie Sommer',
+    JSON.stringify(werte(d, 'SELECT familie_id, name FROM bezugspersonen WHERE gesundheit = 1')) === JSON.stringify([{ familie_id: 1, name: 'Oma Helga' }]), JSON.stringify(werte(d, 'SELECT familie_id, name, gesundheit FROM bezugspersonen')));
   d.close();
   try { fs.unlinkSync(DB); } catch (_) {}
 

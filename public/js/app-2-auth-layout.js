@@ -296,7 +296,9 @@ const LIVE = {
   vorrat: [['/vorrat', () => renderVorrat()], ['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
   nachrichten: [['/nachrichten', () => renderNachrichten()]],
   'nachrichten-gelesen': [['/nachrichten', () => renderNachrichten()]],
-  familien: [['/familien', () => renderFamilien()], ['/kinder', () => renderKinder()], ['/team', () => renderTeam()], ['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
+  // '/kinder/' deckt Liste UND offenen Steckbrief ab: Geben die Eltern einer Bezugsperson Allergien und Hinweise frei
+  // (oder nimmt das Team jemanden heraus), soll der offene Steckbrief der anderen folgen.
+  familien: [['/familien', () => renderFamilien()], ['/kinder/', () => { const id = getRoute().split('/')[2]; if (id) renderKind(id); else renderKinder(); }], ['/team', () => renderTeam()], ['/heute/', () => renderHeute(getRoute().split('/')[2])], ['/start', () => renderStart()]],
 };
 const _routePasst = (route, adresse) => adresse.endsWith('/') ? (route === adresse.slice(0, -1) || route.startsWith(adresse)) : route === adresse;
 

@@ -30,6 +30,10 @@ bei geschlossener App. Ein einzelner Node-Prozess mit einer SQLite-Datei — kei
 - **Geburtstage nur mit Freigabe:** Den Geburtstag ihres Kindes sehen außer den Eltern und der Betreuung nur die,
   für die ihn die Eltern freigeben — ein Haken im Steckbrief, dann steht er bei allen im Kalender. Den eigenen
   Geburtstag (Tag und Monat, ohne Jahr) gibt jeder selbst unter „Mein Konto" frei. Jeder für sich und sein Kind.
+- **Allergien und Hinweise nur mit Freigabe:** Allergien, Hinweise und Kinderarzt sehen die Eltern und die
+  Betreuung. Hat eine Bezugsperson einen Zugang zur App, entscheiden die Eltern für jede einzeln, ob sie das
+  auch sieht — Haken im Steckbrief unter „Gesundheit und Hinweise", Vorgabe „nein". Die Betreuung kann das
+  nicht für sie anhaken.
 - **Eigene Kontaktdaten** (Telefon, E-Mail, ein paar Zeilen) trägt jeder unter „Mein Konto" ein: Die Betreuung
   sieht sie immer, andere Familien nur mit Haken.
 - **Bezugspersonen** der Familie pflegen: Großeltern, Onkel, Nachbarn, Freunde — wer abholen darf und wen die
@@ -41,7 +45,9 @@ bei geschlossener App. Ein einzelner Node-Prozess mit einer SQLite-Datei — kei
 - Sehen die Kinder der Familie, mit der sie verbunden sind, und bekommen die Frage **„Wer kann abholen?"** —
   ein Tipp auf „Ich hole ab" genügt. Sie können auch von sich aus sagen, dass sie kommen.
 - Alles Weitere nur, wenn die Leitung es für diese Person anhakt: Kalender, Aushänge und Dokumente,
-  Allergien im Steckbrief, krank melden, Nachrichten, Tagesnotiz und Stundennachweis.
+  krank melden, Nachrichten, Tagesnotiz und Stundennachweis.
+- **Allergien, Hinweise und Kinderarzt** sehen sie nur, wenn die Eltern es für sie freigegeben haben — das
+  entscheiden die Eltern, nicht die Leitung.
 - Eine Bezugsperson braucht keinen Zugang: Ohne steht sie einfach in der Liste „darf abholen".
 - Mit Zugang trägt sie ihre Telefonnummer selbst ein — die Betreuung hat dann immer die aktuelle. Geburtstag und
   Alter der Kinder sieht auch sie nur, wenn die Eltern den Geburtstag freigegeben haben.

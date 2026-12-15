@@ -63,11 +63,12 @@ const { berlinHeute } = require('../zeit');
   //  · Die Nachbarin steht nur in der Liste (kein Zugang).
   //  · Wilma Winter ist Mutter von Finn UND Bezugsperson bei Familie Sommer (ein Konto, zwei Verbindungen).
   const helga = konto('helga.sommer', 'Helga Sommer', 'eltern', {});
-  const bezug = (fid, name, bez, tel, felder = {}) => ein(`INSERT INTO bezugspersonen (familie_id, user_id, name, beziehung, telefon, abholen, notfall, r_kalender, r_aushang, r_gesundheit, r_melden, r_nachrichten, r_tagesnotiz, created_by)
+  const bezug = (fid, name, bez, tel, felder = {}) => ein(`INSERT INTO bezugspersonen (familie_id, user_id, name, beziehung, telefon, abholen, notfall, r_kalender, r_aushang, gesundheit, r_melden, r_nachrichten, r_tagesnotiz, created_by)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, fid, felder.konto || null, name, bez, tel, felder.abholen === false ? 0 : 1, felder.notfall ? 1 : 0,
-    felder.kalender === false ? 0 : 1, felder.aushang === false ? 0 : 1, felder.gesundheit === false ? 0 : 1, felder.melden ? 1 : 0, felder.nachrichten ? 1 : 0, felder.tagesnotiz ? 1 : 0, leitung);
-  bezug(fSommer, 'Helga Sommer', 'Oma', '0000 111111', { konto: helga, notfall: true, tagesnotiz: true });
-  bezug(fSommer, 'Wilma Winter', 'Freundin der Familie', '0000 444444', { konto: wilma, gesundheit: false });
+    felder.kalender === false ? 0 : 1, felder.aushang === false ? 0 : 1, felder.gesundheit ? 1 : 0, felder.melden ? 1 : 0, felder.nachrichten ? 1 : 0, felder.tagesnotiz ? 1 : 0, leitung);
+  // Allergien und Hinweise haben die Eltern nur für die Oma freigegeben — für die Freundin nicht (Vorgabe).
+  bezug(fSommer, 'Helga Sommer', 'Oma', '0000 111111', { konto: helga, notfall: true, tagesnotiz: true, gesundheit: true });
+  bezug(fSommer, 'Wilma Winter', 'Freundin der Familie', '0000 444444', { konto: wilma });
   bezug(fWinter, 'Ute Brandt', 'Nachbarin', '0000 222222');
   bezug(fBerg, 'Karl Berger', 'Opa', '0000 333333', { notfall: true });
   db.prepare('INSERT INTO kontakt_profil (user_id, zeigen, telefon, telefon_zeigen, email, email_zeigen, info) VALUES (?, 1, ?, 1, ?, 0, ?)').run(wilma, '0000 444444', 'wilma@example.org', 'Wir suchen eine Fahrgemeinschaft aus Richtung Bahnhof.');

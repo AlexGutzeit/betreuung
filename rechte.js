@@ -65,12 +65,16 @@ const BEZUG_RECHTE = [
   ['abholen', 'abholen', 'darf abholen (bekommt „Wer holt ab?" und kann übernehmen)'],
   ['kalender', 'r_kalender', 'sieht den Kalender und was mitzubringen ist'],
   ['aushang', 'r_aushang', 'sieht Aushänge und die Dokumente für Eltern'],
-  ['gesundheit', 'r_gesundheit', 'sieht Allergien und Hinweise im Steckbrief'],
+  ['gesundheit', 'gesundheit', 'sieht Allergien und Hinweise im Steckbrief (von den Eltern freigegeben)'],
   ['melden', 'r_melden', 'darf krank und Urlaub melden'],
   ['nachrichten', 'r_nachrichten', 'schreibt Nachrichten mit der Betreuung'],
   ['tagesnotiz', 'r_tagesnotiz', 'sieht Tagesnotizen und den Stundennachweis'],
 ];
 const BEZUG_SPALTE = Object.fromEntries(BEZUG_RECHTE.map(([recht, spalte]) => [recht, spalte]));
+// Was davon NICHT das Team vergibt, sondern nur die Eltern der Familie freigeben — Vorgabe „nein".
+// Alex, 15.12.2026: „Jeder für sich und sein Kind." Was über das Kind Auskunft gibt (Allergien, Hinweise, Kinderarzt),
+// bekommt eine Bezugsperson erst zu sehen, wenn die Eltern es für sie freigeben; das Team setzt das nicht stellvertretend.
+const BEZUG_FREIGABEN = ['gesundheit'];
 
 /**
  * Die Verbindungen eines Kontos der Familienseite zu LAUFENDEN Familien:
@@ -253,7 +257,7 @@ function familienMitKonto(db) {
     ORDER BY f.name COLLATE NOCASE`).all();
 }
 
-module.exports = { TEAM_ROLLEN, LEITUNG_ROLLEN, EINZELRECHTE, BEZUG_RECHTE, BEZUG_SPALTE, siehtGeburtstag, istTeam, istLeitung, istEltern,
+module.exports = { TEAM_ROLLEN, LEITUNG_ROLLEN, EINZELRECHTE, BEZUG_RECHTE, BEZUG_SPALTE, BEZUG_FREIGABEN, siehtGeburtstag, istTeam, istLeitung, istEltern,
   darfAushang, darfTermine, darfHochladen, darfKinder, nur, nurTeam, nurLeitung,
   KIND_LAEUFT, inBetreuung, verbindungen, verbindungenVergessen, verbindungZu, familienIds, hatRecht, elternFamilien, istElternIn, istBezugIn, teilenFamilie, familienseite,
   kinderVon, kindFuer, darfFamilie, kontoRuht,
